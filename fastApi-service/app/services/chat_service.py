@@ -15,7 +15,7 @@ def initialize_chat_service() -> None:
 
 
 def compose_chat_response(
-    user_message: str,
+    user_message: str ,
     detected_disease: str | None,
     session_id: str,
     language: str,
