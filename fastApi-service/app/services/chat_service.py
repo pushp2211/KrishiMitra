@@ -15,10 +15,11 @@ def initialize_chat_service() -> None:
 
 
 def compose_chat_response(
-    user_message: str ,
+    user_message: str,
     detected_disease: str | None,
     session_id: str,
     language: str,
+    chat_history: list[dict[str, Any]] | None = None,
 ) -> str:
     if not user_message or not user_message.strip():
         return "Please share your question so I can help you with crop advice."
@@ -35,6 +36,7 @@ def compose_chat_response(
             detected_disease=detected_disease,
             session_id=session_id,
             language=language,
+            chat_history=chat_history or [],
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Chatbot unavailable: {exc}") from exc
@@ -45,6 +47,7 @@ def create_chat_response(
     detected_disease: str | None,
     session_id: str | None,
     language: str,
+    chat_history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     resolved_session_id = session_id or "default"
     return {
@@ -53,6 +56,7 @@ def create_chat_response(
             detected_disease,
             resolved_session_id,
             language,
+            chat_history,
         ),
         "session_id": resolved_session_id,
     }
@@ -84,7 +88,7 @@ def _chunk_text(text: str, chunk_size: int = 24) -> list[str]:
 
 
 def _sse_event(event: str, payload: dict[str, Any]) -> str:
-    return f"event: {event}\\ndata: {json.dumps(payload, ensure_ascii=False)}\\n\\n"
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 async def generate_chat_events(
@@ -92,6 +96,7 @@ async def generate_chat_events(
     detected_disease: str | None,
     session_id: str,
     language: str,
+    chat_history: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[str, None]:
     yield _sse_event("start", {"session_id": session_id})
 
@@ -102,6 +107,7 @@ async def generate_chat_events(
             detected_disease,
             session_id,
             language,
+            chat_history,
         )
     except HTTPException as exc:
         message = exc.detail if isinstance(exc.detail, str) else "Chatbot service failed."
@@ -125,6 +131,7 @@ def create_chat_stream(
     detected_disease: str | None,
     session_id: str | None,
     language: str,
+    chat_history: list[dict[str, Any]] | None = None,
 ) -> StreamingResponse:
     if not user_message or not user_message.strip():
         raise HTTPException(status_code=400, detail="user_message is required")
@@ -132,7 +139,7 @@ def create_chat_stream(
     resolved_session_id = session_id or "default"
 
     return StreamingResponse(
-        generate_chat_events(user_message, detected_disease, resolved_session_id, language),
+        generate_chat_events(user_message, detected_disease, resolved_session_id, language, chat_history),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",

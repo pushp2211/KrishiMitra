@@ -18,9 +18,8 @@ from langchain_classic.chains.combine_documents import create_stuff_documents_ch
 from langchain_community.document_loaders import TextLoader
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
-from langchain_core.chat_history import InMemoryChatMessageHistory
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.runnables.history import RunnableWithMessageHistory
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -30,10 +29,11 @@ from ..config import SETTINGS, Settings
 _INIT_LOCK = Lock()
 _INITIALIZED = False
 
-_STORE: dict[str, InMemoryChatMessageHistory] = {}
+# This service holds no per-session state. Every request supplies its own
+# chat_history (fetched from the Node backend's database); this module only
+# uses it to build the prompt for that single call and never persists it.
 _CONVERSATIONAL_RAG_CHAIN: Any | None = None
 _MAX_HISTORY_MESSAGES = 12
-_MAX_SESSIONS = 200
 
 
 _DISEASE_ALIASES: dict[str, str] = {
@@ -69,22 +69,29 @@ def _get_google_api_key() -> str:
     return google_api_key
 
 
-def _get_session_history(session_id: str) -> InMemoryChatMessageHistory:
-    if session_id not in _STORE and len(_STORE) >= _MAX_SESSIONS:
-        oldest_session_id = next(iter(_STORE))
-        del _STORE[oldest_session_id]
+def _to_lc_messages(chat_history: list[dict[str, Any]] | None) -> list[BaseMessage]:
+    """Convert the caller-supplied [{sender, text}, ...] history into
+    LangChain messages, trimmed to the most recent turns. This is built
+    fresh from the request payload every call - nothing is cached here.
+    """
+    if not chat_history:
+        return []
 
-    if session_id not in _STORE:
-        _STORE[session_id] = InMemoryChatMessageHistory()
+    messages: list[BaseMessage] = []
+    for turn in chat_history:
+        text = str(turn.get("text", "")).strip()
+        if not text:
+            continue
+        sender = str(turn.get("sender", "user")).lower()
+        if sender == "bot":
+            messages.append(AIMessage(content=text))
+        else:
+            messages.append(HumanMessage(content=text))
 
-    _trim_session_history(session_id)
-    return _STORE[session_id]
+    if len(messages) > _MAX_HISTORY_MESSAGES:
+        messages = messages[-_MAX_HISTORY_MESSAGES:]
 
-
-def _trim_session_history(session_id: str) -> None:
-    history = _STORE.get(session_id)
-    if history and len(history.messages) > _MAX_HISTORY_MESSAGES:
-        history.messages = history.messages[-_MAX_HISTORY_MESSAGES:]
+    return messages
 
 
 def _build_knowledge_path(settings: Settings) -> Path:
@@ -259,15 +266,10 @@ Context:
         )
 
         question_answer_chain = create_stuff_documents_chain(llm, prompt)
-        rag_chain = create_retrieval_chain(retriever, question_answer_chain)
-
-        _CONVERSATIONAL_RAG_CHAIN = RunnableWithMessageHistory(
-            rag_chain,
-            _get_session_history,
-            input_messages_key="input",
-            history_messages_key="chat_history",
-            output_messages_key="answer",
-        )
+        # Plain (unwrapped) retrieval chain - no server-side memory. Each
+        # call passes its own "chat_history" list of messages directly in
+        # the invoke() input, built fresh from what the caller supplies.
+        _CONVERSATIONAL_RAG_CHAIN = create_retrieval_chain(retriever, question_answer_chain)
 
         _INITIALIZED = True
 
@@ -277,6 +279,7 @@ def ask_chatbot(
     detected_disease: str | None,
     session_id: str,
     language: str = "English",
+    chat_history: list[dict[str, Any]] | None = None,
 ) -> str:
     initialize_chatbot()
 
@@ -299,11 +302,18 @@ def ask_chatbot(
         else:
             prompt_input = f"Detected disease: {normalized_disease}\n\nUser question: {prompt_input}"
 
+    # No server-side memory lookup: the caller (Node backend, which owns
+    # the DB) supplies the relevant history with every request.
+    lc_history = _to_lc_messages(chat_history)
+
     response = _CONVERSATIONAL_RAG_CHAIN.invoke(
         {
             "input": prompt_input,
+            "chat_history": lc_history,
             "language": language or "English",
         },
+        # session_id is accepted purely for logging/tracing correlation
+        # with the caller's session - it is never used to look up state.
         config={
             "configurable": {
                 "session_id": session_id,
@@ -314,7 +324,5 @@ def ask_chatbot(
     answer = response.get("answer") if isinstance(response, dict) else None
     if not isinstance(answer, str):
         raise RuntimeError("chatbot returned invalid response")
-
-    _trim_session_history(session_id)
 
     return answer

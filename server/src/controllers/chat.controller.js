@@ -1,18 +1,33 @@
-const express = require('express');
-const axios = require('axios');
-const { requireAuth } = require('../middleware/authMiddleware');
-const ChatSession = require('../models/ChatSession');
-
-const router = express.Router();
+import axios from 'axios';
+import { ChatSession } from '../models/chatSession.model.js';
+import { apiError } from '../utils/apiError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 const FASTAPI_URL = process.env.FASTAPI_URL || 'http://127.0.0.1:8000';
 const FASTAPI_TIMEOUT_MS = Number(process.env.FASTAPI_TIMEOUT_MS || 45000);
 const STREAM_TIMEOUT_MS = Number(process.env.CHAT_STREAM_TIMEOUT_MS || 60000);
+const MAX_HISTORY_TURNS_FOR_MODEL = 12;
 
 const getAuthenticatedUserId = (req) => req.user?.userId || req.user?._id;
 
-// AI 1-line title generator (3-6 words, unique)
-const generateTitleWithAI = async (userPrompt, botResponse, detectedDisease) => {
+export const getRecentHistoryForModel = async (userId, sessionId) => {
+  if (!userId || !sessionId) return [];
+  try {
+    const session = await ChatSession.findOne({ userId, sessionId })
+      .select('messages')
+      .lean();
+
+    const messages = session?.messages || [];
+    return messages
+      .slice(-MAX_HISTORY_TURNS_FOR_MODEL)
+      .map((m) => ({ sender: m.sender, text: m.text }));
+  } catch (err) {
+    console.warn('Failed to load chat history for model context:', err.message);
+    return [];
+  }
+};
+
+export const generateTitleWithAI = async (userPrompt, botResponse, detectedDisease) => {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   const cleanPrompt = String(userPrompt || '').trim();
 
@@ -47,7 +62,7 @@ Title:`;
   return detectedDisease ? `${detectedDisease}: ${snippet}` : snippet;
 };
 
-const saveMessageToHistory = async (userId, sessionId, sender, text, detectedDisease = '') => {
+export const saveMessageToHistory = async (userId, sessionId, sender, text, detectedDisease = '') => {
   if (!userId || !sessionId || !text) return;
   try {
     const diseaseName = String(detectedDisease || '').trim();
@@ -64,7 +79,12 @@ const saveMessageToHistory = async (userId, sessionId, sender, text, detectedDis
     }
 
     let titleToSet = null;
-    if (!existingSession || !existingSession.title || existingSession.title === 'Plant Health Consultation' || (existingSession.messages && existingSession.messages.length <= 1)) {
+    if (
+      !existingSession ||
+      !existingSession.title ||
+      existingSession.title === 'Plant Health Consultation' ||
+      (existingSession.messages && existingSession.messages.length <= 1)
+    ) {
       if (sender === 'user') {
         const shortPrompt = cleanText.length > 25 ? `${cleanText.slice(0, 25)}...` : cleanText;
         titleToSet = diseaseName ? `${diseaseName} - ${shortPrompt}` : shortPrompt;
@@ -104,7 +124,13 @@ const saveMessageToHistory = async (userId, sessionId, sender, text, detectedDis
     );
 
     // Non-blocking AI 1-line title generation on first exchange
-    if (sender === 'bot' && existingSession && (!existingSession.title || existingSession.title === 'Plant Health Consultation' || existingSession.title.includes('Consultation'))) {
+    if (
+      sender === 'bot' &&
+      existingSession &&
+      (!existingSession.title ||
+        existingSession.title === 'Plant Health Consultation' ||
+        existingSession.title.includes('Consultation'))
+    ) {
       const firstUserMsg = existingSession.messages?.find((m) => m.sender === 'user')?.text || cleanText;
       generateTitleWithAI(firstUserMsg, cleanText, diseaseName)
         .then((aiTitle) => {
@@ -119,16 +145,13 @@ const saveMessageToHistory = async (userId, sessionId, sender, text, detectedDis
   }
 };
 
-async function generateFallbackChatResponse(userMessage, diseaseName, targetLanguage = 'English') {
+export const generateFallbackChatResponse = async (userMessage, diseaseName, targetLanguage = 'English') => {
   const disease = diseaseName || 'Crop Health';
   const apiKey = process.env.GOOGLE_API_KEY;
   const msgLower = (userMessage || '').toLowerCase();
 
   if (apiKey) {
-    const modelsToTry = [
-      'gemini-3.6-flash',
-      'gemini-3.1-flash-lite',
-    ];
+    const modelsToTry = ['gemini-3.6-flash', 'gemini-3.1-flash-lite'];
 
     for (const model of modelsToTry) {
       try {
@@ -157,169 +180,181 @@ Provide concise, practical, actionable agricultural advice answering the user's 
   }
 
   // Enhanced agricultural NLP fallback matching engine
-  if (msgLower.includes('fruit') || msgLower.includes('tuber') || msgLower.includes('effect') || msgLower.includes('harvest') || msgLower.includes('yield')) {
+  if (
+    msgLower.includes('fruit') ||
+    msgLower.includes('tuber') ||
+    msgLower.includes('effect') ||
+    msgLower.includes('harvest') ||
+    msgLower.includes('yield')
+  ) {
     return `### Effect of ${disease} on fruit/yield:\n* **Tuber/Fruit Damage:** Fungal infections cause dark, sunken, corky rot spots on tubers and fruits.\n* **Yield Loss:** Premature defoliation reduces photosynthesis, leading to significantly smaller fruit size and stunted crop yield.\n* **Post-Harvest Rot:** Infected fruits rot quickly during storage if stored in warm, humid conditions.`;
   }
 
-  if (msgLower.includes('cure') || msgLower.includes('treatment') || msgLower.includes('remedy') || msgLower.includes('heal') || msgLower.includes('fix')) {
+  if (
+    msgLower.includes('cure') ||
+    msgLower.includes('treatment') ||
+    msgLower.includes('remedy') ||
+    msgLower.includes('heal') ||
+    msgLower.includes('fix')
+  ) {
     return `### Managing and curing ${disease}:\n1. **Fungicide Spray:** Apply copper-based or chlorothalonil organic fungicides every 7–10 days.\n2. **Pruning:** Trim and safely burn/dispose of heavily infected leaves.\n3. **Irrigation Control:** Water near the roots using drip irrigation; avoid overhead sprinklers to keep leaves dry.`;
   }
 
-  if (msgLower.includes('precaution') || msgLower.includes('prevent') || msgLower.includes('stop') || msgLower.includes('protect')) {
+  if (
+    msgLower.includes('precaution') ||
+    msgLower.includes('prevent') ||
+    msgLower.includes('stop') ||
+    msgLower.includes('protect')
+  ) {
     return `### Key preventive measures for ${disease}:\n* Practice crop rotation with non-solanaceous crops every 2-3 years.\n* Ensure adequate spacing between plants to maximize airflow.\n* Apply preventive neem oil spray every 14 days during warm, humid conditions.`;
   }
 
-  if (msgLower.includes('cause') || msgLower.includes('reason') || msgLower.includes('why') || msgLower.includes('spread')) {
+  if (
+    msgLower.includes('cause') ||
+    msgLower.includes('reason') ||
+    msgLower.includes('why') ||
+    msgLower.includes('spread')
+  ) {
     return `### Causes of ${disease}:\n* Caused by fungal/bacterial spores thriving in high humidity, wet leaf moisture, and warm temperatures (20°C–30°C).\n* Rain splashing and wind carry spores to healthy plants.`;
   }
 
-  if (msgLower.includes('symptom') || msgLower.includes('identify') || msgLower.includes('look') || msgLower.includes('spot')) {
+  if (
+    msgLower.includes('symptom') ||
+    msgLower.includes('identify') ||
+    msgLower.includes('look') ||
+    msgLower.includes('spot')
+  ) {
     return `### Common symptoms of ${disease}:\n* Concentric dark brown "target-like" rings on mature leaves.\n* Yellow halos surrounding leaf spots.\n* Yellowing and drooping of lower foliage.`;
   }
 
   return `### Information for ${disease}:\n* Keep foliage dry and irrigate early in the morning.\n* Monitor leaves daily for brown or black leaf spot lesions.\n* Apply protective copper fungicide at the first sign of leaf spots.`;
-}
+};
 
-// Fetch chat sessions list (ChatGPT-style sidebar list)
-router.get('/sessions', requireAuth, async (req, res) => {
-  try {
-    const userId = getAuthenticatedUserId(req);
-    if (!userId) {
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
-    }
-
-    const sessions = await ChatSession.find({ userId })
-      .select('sessionId title detectedDisease lastMessageAt messages')
-      .sort({ lastMessageAt: -1 })
-      .lean();
-
-    return res.status(200).json({
-      success: true,
-      sessions: (sessions || []).map((s) => ({
-        sessionId: s.sessionId || '',
-        title: s.title || 'Plant Health Consultation',
-        detectedDisease: s.detectedDisease || '',
-        lastMessageAt: s.lastMessageAt || s.updatedAt || new Date(),
-        messageCount: Array.isArray(s.messages) ? s.messages.length : 0,
-      })),
-    });
-  } catch (error) {
-    console.error('Fetch sessions list error:', error.message);
-    return res.status(500).json({ success: false, message: 'Failed to fetch sessions' });
+export const getChatSessions = asyncHandler(async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId) {
+    throw new apiError(401, 'Unauthorized');
   }
+
+  const sessions = await ChatSession.find({ userId })
+    .select('sessionId title detectedDisease lastMessageAt messages')
+    .sort({ lastMessageAt: -1 })
+    .lean();
+
+  return res.status(200).json({
+    success: true,
+    sessions: (sessions || []).map((s) => ({
+      sessionId: s.sessionId || '',
+      title: s.title || 'Plant Health Consultation',
+      detectedDisease: s.detectedDisease || '',
+      lastMessageAt: s.lastMessageAt || s.updatedAt || new Date(),
+      messageCount: Array.isArray(s.messages) ? s.messages.length : 0,
+    })),
+  });
 });
 
-// Fetch chat history for a specific session ID
-router.get('/history/:sessionId', requireAuth, async (req, res) => {
-  try {
-    const userId = getAuthenticatedUserId(req);
-    const { sessionId } = req.params;
+export const getChatHistory = asyncHandler(async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  const { sessionId } = req.params;
 
-    if (!userId || !sessionId) {
-      return res.status(400).json({ success: false, message: 'Session ID is required' });
-    }
+  if (!userId || !sessionId) {
+    throw new apiError(400, 'Session ID is required');
+  }
 
-    const session = await ChatSession.findOne({ userId, sessionId }).lean();
-    const rawMessages = session?.messages || [];
+  const session = await ChatSession.findOne({ userId, sessionId }).lean();
+  const rawMessages = session?.messages || [];
 
-    const deduplicatedHistory = [];
-    for (const m of rawMessages) {
-      if (deduplicatedHistory.length > 0) {
-        const prev = deduplicatedHistory[deduplicatedHistory.length - 1];
-        if (prev.sender === m.sender && prev.text === m.text) {
-          continue;
-        }
+  const deduplicatedHistory = [];
+  for (const m of rawMessages) {
+    if (deduplicatedHistory.length > 0) {
+      const prev = deduplicatedHistory[deduplicatedHistory.length - 1];
+      if (prev.sender === m.sender && prev.text === m.text) {
+        continue;
       }
-      deduplicatedHistory.push(m);
     }
-
-    return res.status(200).json({
-      success: true,
-      title: session?.title || 'Plant Health Consultation',
-      detectedDisease: session?.detectedDisease || '',
-      history: deduplicatedHistory.map((m) => ({
-        id: m._id,
-        sender: m.sender,
-        text: m.text,
-        timestamp: m.timestamp || m.createdAt,
-      })),
-    });
-  } catch (error) {
-    console.error('Fetch chat history error:', error.message);
-    return res.status(500).json({ success: false, message: 'Failed to fetch chat history' });
+    deduplicatedHistory.push(m);
   }
+
+  return res.status(200).json({
+    success: true,
+    title: session?.title || 'Plant Health Consultation',
+    detectedDisease: session?.detectedDisease || '',
+    history: deduplicatedHistory.map((m) => ({
+      id: m._id,
+      sender: m.sender,
+      text: m.text,
+      timestamp: m.timestamp || m.createdAt,
+    })),
+  });
 });
 
-router.post('/', requireAuth, async (req, res) => {
-  try {
-    const { user_message, detected_disease, session_id, language } = req.body || {};
-
-    if (!user_message || !String(user_message).trim()) {
-      return res.status(400).json({ success: false, message: 'user_message is required' });
-    }
-
-    const userId = getAuthenticatedUserId(req);
-    const resolvedSessionId = session_id || `user_${userId || 'anonymous'}`;
-    const targetLanguage = language || 'English';
-
-    // Save user message to history
-    await saveMessageToHistory(userId, resolvedSessionId, 'user', user_message, detected_disease);
-
-    let botResponse = '';
-    let responseSource = 'rag';
-
-    try {
-      const upstream = await axios.post(
-        `${FASTAPI_URL}/chat`,
-        {
-          user_message: String(user_message),
-          detected_disease: detected_disease || null,
-          session_id: String(resolvedSessionId),
-          language: targetLanguage,
-        },
-        { timeout: FASTAPI_TIMEOUT_MS }
-      );
-
-      if (upstream.data?.bot_response) {
-        botResponse = upstream.data.bot_response;
-        console.log('[CHAT SERVICE] ✅ Answer generated via Python FastAPI RAG Pipeline (ChromaDB)');
-      }
-    } catch (upstreamErr) {
-      console.warn('[CHAT SERVICE] ⚠️ FastAPI RAG service unavailable (http://127.0.0.1:8000):', upstreamErr.message);
-    }
-
-    if (!botResponse) {
-      responseSource = 'fallback';
-      console.log('[CHAT SERVICE] ⚡ Using fallback AI advisor engine (Gemini / NLP)');
-      botResponse = await generateFallbackChatResponse(user_message, detected_disease, targetLanguage);
-    }
-
-    // Save bot response to history & trigger AI title generation on first exchange
-    await saveMessageToHistory(userId, resolvedSessionId, 'bot', botResponse, detected_disease);
-
-    return res.status(200).json({
-      success: true,
-      bot_response: botResponse,
-      source: responseSource,
-    });
-  } catch (error) {
-    console.error('Chat endpoint error:', error.message);
-    return res.status(500).json({ success: false, message: 'Unexpected chat server error' });
-  }
-});
-
-router.get('/stream', requireAuth, async (req, res) => {
-  const { user_message, detected_disease, session_id, language } = req.query || {};
+export const sendChatMessage = asyncHandler(async (req, res) => {
+  const { user_message, detected_disease, session_id, language } = req.body || {};
 
   if (!user_message || !String(user_message).trim()) {
-    return res.status(400).json({ success: false, message: 'user_message is required' });
+    throw new apiError(400, 'user_message is required');
   }
 
   const userId = getAuthenticatedUserId(req);
   const resolvedSessionId = session_id || `user_${userId || 'anonymous'}`;
   const targetLanguage = language || 'English';
 
-  // Save user message
+  const historyForModel = await getRecentHistoryForModel(userId, resolvedSessionId);
+
+  await saveMessageToHistory(userId, resolvedSessionId, 'user', user_message, detected_disease);
+
+  let botResponse = '';
+  let responseSource = 'rag';
+
+  try {
+    const upstream = await axios.post(
+      `${FASTAPI_URL}/chat`,
+      {
+        user_message: String(user_message),
+        detected_disease: detected_disease || null,
+        session_id: String(resolvedSessionId),
+        language: targetLanguage,
+        chat_history: historyForModel,
+      },
+      { timeout: FASTAPI_TIMEOUT_MS }
+    );
+
+    if (upstream.data?.bot_response) {
+      botResponse = upstream.data.bot_response;
+      console.log('[CHAT SERVICE] ✅ Answer generated via Python FastAPI RAG Pipeline (ChromaDB)');
+    }
+  } catch (upstreamErr) {
+    console.warn('[CHAT SERVICE] ⚠️ FastAPI RAG service unavailable (http://127.0.0.1:8000):', upstreamErr.message);
+  }
+
+  if (!botResponse) {
+    responseSource = 'fallback';
+    console.log('[CHAT SERVICE] ⚡ Using fallback AI advisor engine (Gemini / NLP)');
+    botResponse = await generateFallbackChatResponse(user_message, detected_disease, targetLanguage);
+  }
+
+  await saveMessageToHistory(userId, resolvedSessionId, 'bot', botResponse, detected_disease);
+
+  return res.status(200).json({
+    success: true,
+    bot_response: botResponse,
+    source: responseSource,
+  });
+});
+
+export const streamChat = asyncHandler(async (req, res) => {
+  const { user_message, detected_disease, session_id, language } = req.query || {};
+
+  if (!user_message || !String(user_message).trim()) {
+    throw new apiError(400, 'user_message is required');
+  }
+
+  const userId = getAuthenticatedUserId(req);
+  const resolvedSessionId = session_id || `user_${userId || 'anonymous'}`;
+  const targetLanguage = language || 'English';
+
+  const historyForModel = await getRecentHistoryForModel(userId, resolvedSessionId);
+
   await saveMessageToHistory(userId, resolvedSessionId, 'user', user_message, detected_disease);
 
   res.setHeader('Content-Type', 'text/event-stream');
@@ -343,6 +378,7 @@ router.get('/stream', requireAuth, async (req, res) => {
         detected_disease: detected_disease || '',
         session_id: String(resolvedSessionId),
         language: targetLanguage,
+        chat_history: JSON.stringify(historyForModel),
       },
       responseType: 'stream',
       timeout: STREAM_TIMEOUT_MS,
@@ -355,7 +391,6 @@ router.get('/stream', requireAuth, async (req, res) => {
 
     upstreamStream.on('data', (chunk) => {
       res.write(chunk);
-      // Attempt to extract text for DB persistence
       const chunkStr = chunk.toString();
       if (chunkStr.includes('data:')) {
         try {
@@ -375,7 +410,9 @@ router.get('/stream', requireAuth, async (req, res) => {
 
     upstreamStream.on('end', () => {
       res.end();
-      finalizeAndSave(fullBotResponse).catch((err) => console.warn('Background message save warning:', err.message));
+      finalizeAndSave(fullBotResponse).catch((err) =>
+        console.warn('Background message save warning:', err.message)
+      );
     });
 
     upstreamStream.on('error', async () => {
@@ -392,7 +429,7 @@ router.get('/stream', requireAuth, async (req, res) => {
     try {
       const fallbackText = await generateFallbackChatResponse(user_message, detected_disease, targetLanguage);
       await finalizeAndSave(fallbackText);
-      
+
       const words = fallbackText.split(' ');
       let index = 0;
       const interval = setInterval(() => {
@@ -417,5 +454,3 @@ router.get('/stream', requireAuth, async (req, res) => {
     }
   }
 });
-
-module.exports = router;

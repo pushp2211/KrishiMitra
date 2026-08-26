@@ -1,6 +1,6 @@
-const mongoose = require('mongoose');
+import mongoose, { Schema } from 'mongoose';
 
-const messageSubSchema = new mongoose.Schema(
+const messageSubSchema = new Schema(
   {
     sender: {
       type: String,
@@ -19,10 +19,10 @@ const messageSubSchema = new mongoose.Schema(
   { _id: true }
 );
 
-const chatSessionSchema = new mongoose.Schema(
+const chatSessionSchema = new Schema(
   {
     userId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: Schema.Types.ObjectId,
       ref: 'User',
       required: true,
       index: true,
@@ -50,4 +50,5 @@ const chatSessionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('ChatSession', chatSessionSchema);
+export const ChatSession = mongoose.model('ChatSession', chatSessionSchema);
+export default ChatSession;

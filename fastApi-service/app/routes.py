@@ -1,6 +1,7 @@
+import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from .config import SETTINGS
@@ -10,6 +11,30 @@ from .services.inference_service import health_payload, predict_image
 from .state import STATE
 
 router = APIRouter()
+
+
+def _parse_history_param(raw: str) -> list[dict[str, str]]:
+    """Parse the JSON-encoded chat_history query param used by /chat/stream.
+
+    GET requests can't carry a JSON body, so the caller (Node backend)
+    sends the same [{sender, text}, ...] shape as a JSON string query
+    param instead.
+    """
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="chat_history must be valid JSON")
+
+    if not isinstance(parsed, list):
+        raise HTTPException(status_code=400, detail="chat_history must be a JSON array")
+
+    turns: list[dict[str, str]] = []
+    for item in parsed:
+        if isinstance(item, dict) and "text" in item:
+            turns.append({"sender": str(item.get("sender", "user")), "text": str(item["text"])})
+    return turns
 
 
 @router.get("/health")
@@ -33,11 +58,13 @@ async def predict(file: Annotated[UploadFile, File(...)]) -> dict[str, Any]:
 
 @router.post("/chat")
 async def chat(request: ChatRequest) -> dict[str, Any]:
+    history = [turn.model_dump() for turn in request.chat_history]
     return create_chat_response(
         request.user_message,
         request.detected_disease,
         request.session_id,
         request.language,
+        history,
     )
 
 
@@ -52,5 +79,7 @@ async def chat_stream(
     detected_disease: str | None = None,
     session_id: str | None = None,
     language: str = "English",
+    chat_history: str = "[]",
 ) -> StreamingResponse:
-    return create_chat_stream(user_message, detected_disease, session_id, language)
+    history = _parse_history_param(chat_history)
+    return create_chat_stream(user_message, detected_disease, session_id, language, history)

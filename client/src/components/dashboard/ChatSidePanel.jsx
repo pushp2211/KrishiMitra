@@ -189,8 +189,18 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         }
       });
 
-      eventSource.addEventListener("done", () => {
+      eventSource.addEventListener("done", (event) => {
         streamDone = true;
+        try {
+          if (event?.data) {
+            const payload = JSON.parse(event.data);
+            if (payload?.bot_response) {
+              applyBotText(payload.bot_response);
+            }
+          }
+        } catch {
+          // Keep current text
+        }
         setIsLoading(false);
         eventSource.close();
         eventSourceRef.current = null;
@@ -232,7 +242,41 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
   };
 
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} PaperProps={{ sx: { width: { xs: "100%", sm: 460 }, bgcolor: "#fbfdfa" } }}>
+    <Drawer
+      anchor="right"
+      open={open}
+      onClose={onClose}
+      slotProps={{
+        paper: {
+          sx: {
+            width: { xs: "100%", sm: 420, md: 460 },
+            maxWidth: "100vw",
+            bgcolor: "#fbfdfa",
+            boxShadow: "-8px 0 32px rgba(0, 0, 0, 0.15)",
+            borderLeft: "1px solid rgba(0, 0, 0, 0.08)",
+          },
+        },
+      }}
+      PaperProps={{
+        sx: {
+          width: { xs: "100%", sm: 420, md: 460 },
+          maxWidth: "100vw",
+          bgcolor: "#fbfdfa",
+          boxShadow: "-8px 0 32px rgba(0, 0, 0, 0.15)",
+          borderLeft: "1px solid rgba(0, 0, 0, 0.08)",
+        },
+      }}
+      sx={{
+        zIndex: 1300,
+        "& .MuiDrawer-paper": {
+          width: { xs: "100%", sm: 420, md: 460 },
+          maxWidth: "100vw",
+          bgcolor: "#fbfdfa",
+          boxShadow: "-8px 0 32px rgba(0, 0, 0, 0.15)",
+          borderLeft: "1px solid rgba(0, 0, 0, 0.08)",
+        },
+      }}
+    >
       <Box sx={{ p: 2, bgcolor: "#1b5e20", color: "white", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <SmartToyIcon />
@@ -258,7 +302,9 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
           </Box>
         ) : (
           <Stack spacing={2}>
-            {messages.map((msg, i) => (
+            {messages.map((msg, i) => {
+              if (msg.sender === "bot" && !msg.text) return null;
+              return (
               <Box
                 key={i}
                 sx={{
@@ -280,7 +326,8 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
                   <FormattedMarkdownText text={msg.text} />
                 )}
               </Box>
-            ))}
+            );
+          })}
             {isLoading && (
               <Box sx={{ alignSelf: "flex-start", bgcolor: "#ffffff", p: 1.5, borderRadius: 3, border: "1px solid #e2e8f0" }}>
                 <CircularProgress size={18} color="success" />
