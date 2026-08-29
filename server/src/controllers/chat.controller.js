@@ -1,4 +1,5 @@
 import axios from 'axios';
+import mongoose from 'mongoose';
 import { ChatSession } from '../models/chatSession.model.js';
 import { apiError } from '../utils/apiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -7,8 +8,65 @@ const FASTAPI_URL = process.env.FASTAPI_URL || 'http://127.0.0.1:8000';
 const FASTAPI_TIMEOUT_MS = Number(process.env.FASTAPI_TIMEOUT_MS || 45000);
 const STREAM_TIMEOUT_MS = Number(process.env.CHAT_STREAM_TIMEOUT_MS || 60000);
 const MAX_HISTORY_TURNS_FOR_MODEL = 12;
+const DAILY_CHAT_LIMIT = Number(process.env.DAILY_CHAT_LIMIT || 20);
+
+const getTodayMidnight = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
 
 const getAuthenticatedUserId = (req) => req.user?.userId || req.user?._id;
+
+export const getDailyChatCount = async (userId) => {
+  if (!userId) return 0;
+  try {
+    const objectId = mongoose.Types.ObjectId.isValid(userId)
+      ? new mongoose.Types.ObjectId(userId)
+      : userId;
+
+    const result = await ChatSession.aggregate([
+      { $match: { userId: objectId } },
+      { $unwind: '$messages' },
+      {
+        $match: {
+          'messages.sender': 'user',
+          'messages.timestamp': { $gte: getTodayMidnight() },
+        },
+      },
+      { $count: 'total' },
+    ]);
+
+    return result[0]?.total || 0;
+  } catch (err) {
+    console.warn('Failed to calculate daily chat count:', err.message);
+    return 0;
+  }
+};
+
+export const getChatUsage = asyncHandler(async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId) {
+    return res.status(200).json({
+      success: true,
+      data: {
+        used: 0,
+        limit: DAILY_CHAT_LIMIT,
+        remaining: DAILY_CHAT_LIMIT,
+      },
+    });
+  }
+
+  const chatCount = await getDailyChatCount(userId);
+  return res.status(200).json({
+    success: true,
+    data: {
+      used: chatCount,
+      limit: DAILY_CHAT_LIMIT,
+      remaining: Math.max(0, DAILY_CHAT_LIMIT - chatCount),
+    },
+  });
+});
 
 export const getRecentHistoryForModel = async (userId, sessionId) => {
   if (!userId || !sessionId) return [];
@@ -296,6 +354,18 @@ export const sendChatMessage = asyncHandler(async (req, res) => {
   }
 
   const userId = getAuthenticatedUserId(req);
+
+  // Enforce 20 chat messages/day limit per user
+  if (userId) {
+    const chatCount = await getDailyChatCount(userId);
+    if (chatCount >= DAILY_CHAT_LIMIT) {
+      throw new apiError(
+        429,
+        `Daily chat limit reached (${DAILY_CHAT_LIMIT}/${DAILY_CHAT_LIMIT} questions). Your quota resets at midnight!`
+      );
+    }
+  }
+
   const resolvedSessionId = session_id || `user_${userId || 'anonymous'}`;
   const targetLanguage = language || 'English';
 
@@ -350,6 +420,27 @@ export const streamChat = asyncHandler(async (req, res) => {
   }
 
   const userId = getAuthenticatedUserId(req);
+
+  // Enforce 20 chat messages/day limit per user
+  if (userId) {
+    const chatCount = await getDailyChatCount(userId);
+    if (chatCount >= DAILY_CHAT_LIMIT) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const limitMsg = `⚠️ Daily chat limit reached (${DAILY_CHAT_LIMIT}/${DAILY_CHAT_LIMIT} questions). You have used all your AI questions for today. Your quota resets at midnight!`;
+      res.write('event: token\n');
+      res.write(`data: ${JSON.stringify({ text: limitMsg })}\n\n`);
+      res.write('event: done\n');
+      res.write(`data: ${JSON.stringify({ bot_response: limitMsg })}\n\n`);
+      res.end();
+      return;
+    }
+  }
+
   const resolvedSessionId = session_id || `user_${userId || 'anonymous'}`;
   const targetLanguage = language || 'English';
 

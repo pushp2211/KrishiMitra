@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react";
-import { Drawer, Box, Typography, IconButton, TextField, Button, Stack, CircularProgress } from "@mui/material";
+import { Drawer, Box, Typography, IconButton, TextField, Button, Stack, CircularProgress, Chip } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import SendIcon from "@mui/icons-material/Send";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
+import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import { useTranslation } from "react-i18next";
 import axiosInstance from "../../api/axiosInstance";
 import FormattedMarkdownText from "../chat/FormattedMarkdownText";
@@ -14,7 +15,19 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isFetchingHistory, setIsFetchingHistory] = useState(false);
+  const [chatQuota, setChatQuota] = useState({ used: 0, limit: 20, remaining: 20 });
   const eventSourceRef = useRef(null);
+
+  const fetchChatQuota = async () => {
+    try {
+      const response = await axiosInstance.get('/chat/usage');
+      if (response.data?.data) {
+        setChatQuota(response.data.data);
+      }
+    } catch (err) {
+      console.warn('Could not fetch chat quota:', err.message);
+    }
+  };
 
   // Fetch or initialize session-based chat history
   useEffect(() => {
@@ -22,6 +35,8 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
 
     const loadSessionChat = async () => {
       if (!open) return;
+
+      fetchChatQuota();
 
       if (sessionId) {
         setIsFetchingHistory(true);
@@ -202,6 +217,7 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         setIsLoading(false);
         eventSource.close();
         eventSourceRef.current = null;
+        fetchChatQuota();
       });
 
       eventSource.addEventListener("error", async (event) => {
@@ -216,6 +232,7 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
               setIsLoading(false);
               eventSource.close();
               eventSourceRef.current = null;
+              fetchChatQuota();
               return;
             }
           } catch {
@@ -226,6 +243,7 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         eventSource.close();
         eventSourceRef.current = null;
         await fallbackToStandardChat();
+        fetchChatQuota();
       });
     } catch {
       setMessages((prev) => [
@@ -236,6 +254,7 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         },
       ]);
       setIsLoading(false);
+      fetchChatQuota();
     }
   };
 
@@ -282,7 +301,20 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
             {t("chat.title", { defaultValue: "Plant Assistant" })}
           </Typography>
         </Box>
-        <IconButton onClick={onClose} sx={{ color: "white" }}><CloseIcon /></IconButton>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <Chip
+            icon={<AccessTimeIcon sx={{ fontSize: '0.85rem !important', color: 'inherit' }} />}
+            label={`${chatQuota.used}/${chatQuota.limit} msgs`}
+            size="small"
+            sx={{
+              bgcolor: chatQuota.remaining > 0 ? 'rgba(255, 255, 255, 0.2)' : '#d32f2f',
+              color: 'white',
+              fontWeight: 600,
+              fontSize: '0.75rem',
+            }}
+          />
+          <IconButton onClick={onClose} sx={{ color: "white" }}><CloseIcon /></IconButton>
+        </Box>
       </Box>
 
       {detectedDisease && (() => {
@@ -350,10 +382,15 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         <TextField
           fullWidth
           size="small"
-          placeholder={t("chat.placeholder", {
-            defaultValue: "Ask about plant disease, prevention, or treatment...",
-          })}
+          placeholder={
+            chatQuota.remaining <= 0
+              ? "Daily chat limit reached (20/20). Resets at midnight."
+              : t("chat.placeholder", {
+                  defaultValue: "Ask about plant disease, prevention, or treatment...",
+                })
+          }
           value={input}
+          disabled={chatQuota.remaining <= 0 || isLoading}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleSend()}
           sx={{ '& .MuiOutlinedInput-root': { borderRadius: 3 } }}
@@ -362,7 +399,7 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
           variant="contained"
           color="success"
           onClick={handleSend}
-          disabled={!input.trim() || isLoading}
+          disabled={!input.trim() || isLoading || chatQuota.remaining <= 0}
           sx={{ borderRadius: 3, px: 2.5, bgcolor: "#1b5e20", '&:hover': { bgcolor: "#0f2e22" } }}
         >
           <SendIcon fontSize="small" />
