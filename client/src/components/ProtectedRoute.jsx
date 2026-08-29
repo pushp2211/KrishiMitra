@@ -14,9 +14,9 @@ const ProtectedRoute = ({ children }) => {
     }
   }, [authChecked, dispatch]);
 
-  if (!authChecked || isLoading) {
+  if (!authChecked) {
     return (
-      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f4f7f5' }}>
         <CircularProgress sx={{ color: '#2e7d32' }} />
       </Box>
     );

@@ -33,15 +33,14 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
             if (history.length > 0) {
               setMessages(history.map((m) => ({ sender: m.sender, text: m.text })));
             } else if (detectedDisease) {
-              setMessages([
-                {
-                  sender: "bot",
-                  text: t("chat.scan_greet", {
-                    disease: detectedDisease,
-                    defaultValue: `Hi! I can see the detected disease is **${detectedDisease}**. What would you like to know about treatment, precautions, or fruit impact?`,
-                  }),
-                },
-              ]);
+              const lower = String(detectedDisease).toLowerCase();
+              let greeting = `Hi! I can see the detected condition is **${detectedDisease}**. What would you like to know about treatment, precautions, or prevention?`;
+              if (lower.includes('healthy')) {
+                greeting = `Hi! Great news — your crop is diagnosed as **${detectedDisease}** (Healthy)! Ask me about optimal growth tips, watering, or crop maintenance.`;
+              } else if (lower.includes('non_leaf') || lower.includes('non leaf')) {
+                greeting = `Hi! The image was identified as **${detectedDisease}** (Non-leaf object). Please upload a clear photo of a crop leaf for diagnosis, or ask me any plant care question!`;
+              }
+              setMessages([{ sender: "bot", text: greeting }]);
             }
           }
         } catch {
@@ -49,7 +48,7 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
             setMessages([
               {
                 sender: "bot",
-                text: `Hi! I can see the detected disease is **${detectedDisease}**. Ask me any question!`,
+                text: `Hi! I can see the diagnosis is **${detectedDisease}**. Ask me any question!`,
               },
             ]);
           }
@@ -58,15 +57,14 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         }
       } else {
         if (detectedDisease) {
-          setMessages([
-            {
-              sender: "bot",
-              text: t("chat.scan_greet", {
-                disease: detectedDisease,
-                defaultValue: `Hi! I can see the detected disease is **${detectedDisease}**. What would you like to know?`,
-              }),
-            },
-          ]);
+          const lower = String(detectedDisease).toLowerCase();
+          let greeting = `Hi! I can see the detected condition is **${detectedDisease}**. What would you like to know?`;
+          if (lower.includes('healthy')) {
+            greeting = `Hi! Great news — your crop is diagnosed as **${detectedDisease}** (Healthy)! Ask me about optimal growth tips or maintenance.`;
+          } else if (lower.includes('non_leaf') || lower.includes('non leaf')) {
+            greeting = `Hi! The image was identified as **${detectedDisease}** (Non-leaf object). Feel free to ask me any plant care questions!`;
+          }
+          setMessages([{ sender: "bot", text: greeting }]);
         } else {
           setMessages([
             {
@@ -287,13 +285,23 @@ const ChatSidePanel = ({ open, onClose, detectedDisease, sessionId }) => {
         <IconButton onClick={onClose} sx={{ color: "white" }}><CloseIcon /></IconButton>
       </Box>
 
-      {detectedDisease && (
-        <Box sx={{ p: 1.5, bgcolor: "#e8f5e9", textAlign: "center", borderBottom: "1px solid #c8e6c9" }}>
-          <Typography variant="caption" sx={{ color: "#1b5e20", fontWeight: 600 }}>
-            {t("chat.context", { defaultValue: "Context" })}: <b>{detectedDisease}</b>
-          </Typography>
-        </Box>
-      )}
+      {detectedDisease && (() => {
+        const lower = String(detectedDisease).toLowerCase();
+        const isHealthy = lower.includes('healthy');
+        const isNonLeaf = lower.includes('non_leaf') || lower.includes('non leaf') || lower === 'unknown';
+        const bg = isHealthy ? '#e8f5e9' : isNonLeaf ? '#f1f5f9' : '#ffebee';
+        const color = isHealthy ? '#1b5e20' : isNonLeaf ? '#475569' : '#c62828';
+        const border = isHealthy ? '#c8e6c9' : isNonLeaf ? '#e2e8f0' : '#ffcdd2';
+        const label = isHealthy ? 'Healthy Plant' : isNonLeaf ? 'Non-Leaf Object' : 'Infected';
+
+        return (
+          <Box sx={{ p: 1.5, bgcolor: bg, textAlign: "center", borderBottom: `1px solid ${border}` }}>
+            <Typography variant="caption" sx={{ color: color, fontWeight: 700 }}>
+              {t("chat.context", { defaultValue: "Diagnosis Context" })}: <b>{detectedDisease}</b> ({label})
+            </Typography>
+          </Box>
+        );
+      })()}
 
       <Box sx={{ flexGrow: 1, p: 2, overflowY: "auto", bgcolor: "#f4f7f4" }}>
         {isFetchingHistory ? (

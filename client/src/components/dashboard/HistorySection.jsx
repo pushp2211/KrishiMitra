@@ -12,7 +12,9 @@ const HistorySection = ({ refreshKey = 0, onGetRemedy }) => {
 
   useEffect(() => {
     const fetchHistory = async () => {
-      setLoading(true);
+      if (history.length === 0) {
+        setLoading(true);
+      }
       setError(null);
 
       try {
@@ -61,82 +63,94 @@ const HistorySection = ({ refreshKey = 0, onGetRemedy }) => {
       </Box>
 
       {/* Stats Summary */}
-      {history.length > 0 && (
-        <Grid container spacing={2} sx={{ mb: 4, display: 'flex', justifyContent: 'center', width: '100%' }}>
-          <Grid item xs={12} sm={6} md={3}>
-            <Paper
-              sx={{
-                p: 2,
-                background: 'linear-gradient(135deg, rgba(46, 125, 50, 0.1) 0%, rgba(46, 125, 50, 0.05) 100%)',
-                border: '1px solid rgba(46, 125, 50, 0.2)',
-                borderRadius: 2,
-                textAlign: 'center'
-              }}
-            >
-              <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
-                {history.length}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Total Diagnoses
-              </Typography>
-            </Paper>
+      {history.length > 0 && (() => {
+        const healthyCount = history.filter(d => String(d.diseaseName || '').toLowerCase().includes('healthy')).length;
+        const infectedCount = history.filter(d => {
+          const name = String(d.diseaseName || '').toLowerCase();
+          return !name.includes('healthy') && !name.includes('non_leaf') && !name.includes('non leaf') && !name.includes('unknown');
+        }).length;
+        const avgConfidence = (history.reduce((acc, d) => {
+          const c = Number(d.confidence || 0);
+          return acc + (c > 1 ? c : c * 100);
+        }, 0) / history.length).toFixed(0);
+
+        return (
+          <Grid container spacing={2} sx={{ mb: 4, display: 'flex', justifyContent: 'center', width: '100%' }}>
+            <Grid item xs={12} sm={6} md={3}>
+              <Paper
+                sx={{
+                  p: 2,
+                  background: 'linear-gradient(135deg, rgba(46, 125, 50, 0.1) 0%, rgba(46, 125, 50, 0.05) 100%)',
+                  border: '1px solid rgba(46, 125, 50, 0.2)',
+                  borderRadius: 2,
+                  textAlign: 'center'
+                }}
+              >
+                <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
+                  {history.length}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Total Diagnoses
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <Paper
+                sx={{
+                  p: 2,
+                  background: 'linear-gradient(135deg, rgba(46, 125, 50, 0.1) 0%, rgba(46, 125, 50, 0.05) 100%)',
+                  border: '1px solid rgba(46, 125, 50, 0.2)',
+                  borderRadius: 2,
+                  textAlign: 'center'
+                }}
+              >
+                <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
+                  {healthyCount}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Healthy Plants
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <Paper
+                sx={{
+                  p: 2,
+                  background: 'linear-gradient(135deg, rgba(211, 47, 47, 0.1) 0%, rgba(211, 47, 47, 0.05) 100%)',
+                  border: '1px solid rgba(211, 47, 47, 0.2)',
+                  borderRadius: 2,
+                  textAlign: 'center'
+                }}
+              >
+                <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                  {infectedCount}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Infected Plants
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <Paper
+                sx={{
+                  p: 2,
+                  background: 'linear-gradient(135deg, rgba(46, 125, 50, 0.1) 0%, rgba(46, 125, 50, 0.05) 100%)',
+                  border: '1px solid rgba(46, 125, 50, 0.2)',
+                  borderRadius: 2,
+                  textAlign: 'center'
+                }}
+              >
+                <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
+                  {avgConfidence}%
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Avg Confidence
+                </Typography>
+              </Paper>
+            </Grid>
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
-            <Paper
-              sx={{
-                p: 2,
-                background: 'linear-gradient(135deg, rgba(46, 125, 50, 0.1) 0%, rgba(46, 125, 50, 0.05) 100%)',
-                border: '1px solid rgba(46, 125, 50, 0.2)',
-                borderRadius: 2,
-                textAlign: 'center'
-              }}
-            >
-              <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
-                {history.filter(d => d.diseaseName.toLowerCase() === 'healthy').length}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Healthy Plants
-              </Typography>
-            </Paper>
-          </Grid>
-          <Grid item xs={12} sm={6} md={3}>
-            <Paper
-              sx={{
-                p: 2,
-                background: 'linear-gradient(135deg, rgba(211, 47, 47, 0.1) 0%, rgba(211, 47, 47, 0.05) 100%)',
-                border: '1px solid rgba(211, 47, 47, 0.2)',
-                borderRadius: 2,
-                textAlign: 'center'
-              }}
-            >
-              <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
-                {history.filter(d => d.diseaseName.toLowerCase() !== 'healthy').length}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Infected Plants
-              </Typography>
-            </Paper>
-          </Grid>
-          <Grid item xs={12} sm={6} md={3}>
-            <Paper
-              sx={{
-                p: 2,
-                background: 'linear-gradient(135deg, rgba(46, 125, 50, 0.1) 0%, rgba(46, 125, 50, 0.05) 100%)',
-                border: '1px solid rgba(46, 125, 50, 0.2)',
-                borderRadius: 2,
-                textAlign: 'center'
-              }}
-            >
-              <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
-                {(history.reduce((acc, d) => acc + d.confidence, 0) / history.length * 100).toFixed(0)}%
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Avg Confidence
-              </Typography>
-            </Paper>
-          </Grid>
-        </Grid>
-      )}
+        );
+      })()}
 
       {/* History Cards or Empty State */}
       {history.length === 0 ? (

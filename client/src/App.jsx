@@ -24,18 +24,11 @@ let theme = createTheme({
 theme = responsiveFontSizes(theme);
 
 const PublicRoute = ({ children }) => {
-  const dispatch = useDispatch();
-  const { user, authChecked, isLoading } = useSelector((state) => state.auth || {});
+  const { user, authChecked } = useSelector((state) => state.auth || {});
 
-  useEffect(() => {
-    if (!authChecked) {
-      dispatch(checkAuth());
-    }
-  }, [authChecked, dispatch]);
-
-  if (!authChecked || isLoading) {
+  if (!authChecked) {
     return (
-      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f4f7f5' }}>
         <CircularProgress sx={{ color: '#2e7d32' }} />
       </Box>
     );
@@ -49,20 +42,22 @@ const PublicRoute = ({ children }) => {
 };
 
 function App() {
+  const dispatch = useDispatch();
+  const { authChecked } = useSelector((state) => state.auth || {});
+
+  useEffect(() => {
+    if (!authChecked) {
+      dispatch(checkAuth());
+    }
+  }, [authChecked, dispatch]);
+
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline /> 
       
       <Router>
         <Routes>
-          <Route
-            path="/"
-            element={(
-              <PublicRoute>
-                <LandingPage />
-              </PublicRoute>
-            )}
-          />
+          <Route path="/" element={<LandingPage />} />
           
           <Route
             path="/login"

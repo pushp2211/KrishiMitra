@@ -47,7 +47,8 @@ axiosInstance.interceptors.response.use(
 
         const isAuthRoute = originalRequest?.url?.includes('/auth/login') ||
                             originalRequest?.url?.includes('/auth/signup') ||
-                            originalRequest?.url?.includes('/auth/refresh');
+                            originalRequest?.url?.includes('/auth/refresh') ||
+                            originalRequest?.url?.includes('/auth/me');
 
         if (error.response.status === 401 && !originalRequest._retry && !isAuthRoute) {
             if (isRefreshing) {

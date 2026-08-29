@@ -1,10 +1,12 @@
 import { AppBar, Toolbar, Typography, Button, Stack } from '@mui/material';
 import SpaIcon from '@mui/icons-material/Spa';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 
 const Navbar = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useSelector((state) => state.auth || {});
 
   const handleNavigation = (id) => {
     // If user is not on the landing page, navigate home first
@@ -58,7 +60,7 @@ const Navbar = () => {
           {/* Action Button: Sign In / Access App */}
           <Button 
             variant="contained" 
-            onClick={() => navigate('/login')} // Redirects to our clean /login route
+            onClick={() => navigate(user ? '/dashboard' : '/login')}
             sx={{ 
               backgroundColor: '#2e7d32', 
               fontWeight: 700,
@@ -69,7 +71,7 @@ const Navbar = () => {
               '&:hover': { backgroundColor: '#1b5e20' }
             }}
           >
-            Sign In
+            {user ? 'Dashboard' : 'Sign In'}
           </Button>
         </Stack>
       </Toolbar>

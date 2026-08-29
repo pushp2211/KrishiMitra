@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import WarningIcon from '@mui/icons-material/Warning';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
 const HistoryCard = ({ diagnosis, onGetRemedy }) => {
@@ -32,7 +33,20 @@ const HistoryCard = ({ diagnosis, onGetRemedy }) => {
   };
 
   const date = diagnosis?.createdAt ? new Date(diagnosis.createdAt).toLocaleDateString() : '';
-  const isHealthy = String(diagnosis?.diseaseName || '').toLowerCase().includes('healthy');
+  const rawDiseaseName = String(diagnosis?.diseaseName || '');
+  const lowerName = rawDiseaseName.toLowerCase();
+  const isHealthy = lowerName.includes('healthy');
+  const isNonLeaf = lowerName.includes('non_leaf') || lowerName.includes('non leaf') || lowerName.includes('unknown');
+  const isInfected = !isHealthy && !isNonLeaf;
+
+  const statusLabel = isHealthy ? 'Healthy' : isNonLeaf ? 'Non-Leaf Object' : 'Infected';
+  const statusColor = isHealthy 
+    ? 'rgba(46, 125, 50, 0.92)' 
+    : isNonLeaf 
+    ? 'rgba(71, 85, 105, 0.92)' 
+    : 'rgba(211, 47, 47, 0.92)';
+  const titleColor = isHealthy ? '#2e7d32' : isNonLeaf ? '#475569' : '#d32f2f';
+
   const confidenceVal = Number(diagnosis?.confidence || 0);
   const confidence = confidenceVal > 1 ? confidenceVal : confidenceVal * 100;
   let imageSrc = 'https://via.placeholder.com/600x400?text=No+Image';
@@ -93,7 +107,7 @@ const HistoryCard = ({ diagnosis, onGetRemedy }) => {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 0.5,
-                backgroundColor: isHealthy ? 'rgba(46, 125, 50, 0.92)' : 'rgba(211, 47, 47, 0.92)',
+                backgroundColor: statusColor,
                 color: '#fff',
                 px: 1.5,
                 py: 0.5,
@@ -103,11 +117,13 @@ const HistoryCard = ({ diagnosis, onGetRemedy }) => {
             >
               {isHealthy ? (
                 <CheckCircleIcon sx={{ fontSize: 16 }} />
+              ) : isNonLeaf ? (
+                <InfoOutlinedIcon sx={{ fontSize: 16 }} />
               ) : (
                 <WarningIcon sx={{ fontSize: 16 }} />
               )}
               <Typography variant="caption" sx={{ fontWeight: 'bold' }}>
-                {isHealthy ? 'Healthy' : 'Infected'}
+                {statusLabel}
               </Typography>
             </Box>
           </Box>
@@ -118,7 +134,7 @@ const HistoryCard = ({ diagnosis, onGetRemedy }) => {
                 variant="subtitle1" 
                 sx={{ 
                   fontWeight: 'bold',
-                  color: isHealthy ? '#2e7d32' : '#d32f2f',
+                  color: titleColor,
                   lineHeight: 1.3,
                   fontSize: '1rem',
                   overflow: 'hidden',

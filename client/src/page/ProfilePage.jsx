@@ -68,7 +68,10 @@ const ProfilePage = () => {
 
         const total = history.length;
         const healthy = history.filter((item) => String(item.diseaseName || '').toLowerCase().includes('healthy')).length;
-        const infected = total - healthy;
+        const infected = history.filter((item) => {
+          const name = String(item.diseaseName || '').toLowerCase();
+          return !name.includes('healthy') && !name.includes('non_leaf') && !name.includes('non leaf') && !name.includes('unknown');
+        }).length;
         setStats({ total, healthy, infected });
       } catch {
         // Fallback stats if history request fails
@@ -433,7 +436,13 @@ const ProfilePage = () => {
               }}
             >
               {historyList.slice(0, 6).map((item, index) => {
-                const isHealthy = String(item.diseaseName || '').toLowerCase().includes('healthy');
+                const rawName = String(item.diseaseName || '');
+                const lowerName = rawName.toLowerCase();
+                const isHealthy = lowerName.includes('healthy');
+                const isNonLeaf = lowerName.includes('non_leaf') || lowerName.includes('non leaf') || lowerName.includes('unknown');
+                const label = isHealthy ? 'Healthy' : isNonLeaf ? 'Non-Leaf Object' : 'Infected';
+                const chipColor = isHealthy ? 'success' : isNonLeaf ? 'default' : 'error';
+
                 const confidence = Number(item.confidence || 0);
                 const confidenceStr = confidence > 1 ? confidence.toFixed(1) : (confidence * 100).toFixed(1);
 
@@ -470,8 +479,8 @@ const ProfilePage = () => {
                         </Box>
                       )}
                       <Chip
-                        label={isHealthy ? 'Healthy' : 'Infected'}
-                        color={isHealthy ? 'success' : 'error'}
+                        label={label}
+                        color={chipColor}
                         size="small"
                         sx={{
                           position: 'absolute',
