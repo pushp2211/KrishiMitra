@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
-import { Box, Button, Typography, Paper, CircularProgress, Alert } from '@mui/material';
+import { Box, Button, Typography, Paper, CircularProgress, Alert, Chip } from '@mui/material';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import ImageIcon from '@mui/icons-material/Image';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import axiosInstance from '../../api/axiosInstance';
 
 const UploadSection = ({ onScanComplete }) => {
@@ -14,6 +15,22 @@ const UploadSection = ({ onScanComplete }) => {
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [analysisMessage, setAnalysisMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [quota, setQuota] = useState({ used: 0, limit: 15, remaining: 15 });
+
+  const fetchQuota = async () => {
+    try {
+      const response = await axiosInstance.get('/predict/usage');
+      if (response.data?.data) {
+        setQuota(response.data.data);
+      }
+    } catch (err) {
+      console.warn('Could not fetch daily quota:', err.message);
+    }
+  };
+
+  useEffect(() => {
+    fetchQuota();
+  }, []);
 
   const handleFileChange = (event) => {
     const file = event.target.files[0];
@@ -68,6 +85,10 @@ const UploadSection = ({ onScanComplete }) => {
       const diagnosis = response.data?.data;
       const diseaseName = diagnosis?.diseaseName || response.data?.prediction?.diseaseName || 'Unknown';
 
+      if (response.data?.quota) {
+        setQuota(response.data.quota);
+      }
+
       setAnalysisMessage(`Detected: ${diseaseName}`);
       setUploadSuccess(true);
 
@@ -86,6 +107,7 @@ const UploadSection = ({ onScanComplete }) => {
       const backendMessage = error.response?.data?.message;
       const detailMessage = error.response?.data?.details?.detail;
       setErrorMessage(detailMessage || backendMessage || 'Failed to analyze image. Please try again.');
+      fetchQuota();
     } finally {
       setIsAnalyzing(false);
     }
@@ -109,9 +131,20 @@ const UploadSection = ({ onScanComplete }) => {
         <Typography variant="h4" gutterBottom sx={{ fontWeight: 'bold', color: '#1b5e20' }}>
           Diagnose a New Plant
         </Typography>
-        <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
+        <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
           Upload a clear photo of a plant leaf to detect diseases instantly using AI.
         </Typography>
+
+        <Box sx={{ display: 'flex', justifyContent: 'center', gap: 1 }}>
+          <Chip
+            icon={<AccessTimeIcon sx={{ fontSize: '1rem !important' }} />}
+            label={`Daily Limit: ${quota.used}/${quota.limit} used (${quota.remaining} remaining)`}
+            color={quota.remaining > 0 ? 'success' : 'error'}
+            variant="outlined"
+            size="small"
+            sx={{ fontWeight: 600, borderColor: quota.remaining > 0 ? '#2e7d32' : '#d32f2f' }}
+          />
+        </Box>
       </Box>
 
       {uploadSuccess && (
@@ -213,11 +246,15 @@ const UploadSection = ({ onScanComplete }) => {
           <Button
             variant="contained"
             onClick={handleAnalyze}
-            disabled={isAnalyzing}
+            disabled={isAnalyzing || quota.remaining <= 0}
             sx={{
-              background: 'linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)',
+              background: quota.remaining <= 0
+                ? '#9e9e9e'
+                : 'linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)',
               '&:hover': {
-                background: 'linear-gradient(135deg, #1b5e20 0%, #0d3b1a 100%)',
+                background: quota.remaining <= 0
+                  ? '#9e9e9e'
+                  : 'linear-gradient(135deg, #1b5e20 0%, #0d3b1a 100%)',
               },
               textTransform: 'none',
               fontWeight: 600,
@@ -229,6 +266,8 @@ const UploadSection = ({ onScanComplete }) => {
                 <CircularProgress size={20} color="inherit" />
                 Analyzing...
               </Box>
+            ) : quota.remaining <= 0 ? (
+              'Daily Limit Reached (15/15)'
             ) : (
               'Analyze Plant'
             )}

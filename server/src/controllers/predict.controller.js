@@ -7,6 +7,13 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const FASTAPI_URL = process.env.FASTAPI_URL || 'http://127.0.0.1:8000';
 const FASTAPI_TIMEOUT_MS = Number(process.env.FASTAPI_TIMEOUT_MS || 15000);
+const DAILY_SCAN_LIMIT = Number(process.env.DAILY_SCAN_LIMIT || 15);
+
+const getTodayMidnight = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
 
 const getAuthenticatedUserId = (req) => req.user?.userId || req.user?._id;
 
@@ -34,6 +41,35 @@ const normalizePrediction = (payload = {}) => {
   };
 };
 
+export const getDailyUsage = asyncHandler(async (req, res) => {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId) {
+    return res.status(200).json({
+      success: true,
+      data: {
+        used: 0,
+        limit: DAILY_SCAN_LIMIT,
+        remaining: DAILY_SCAN_LIMIT,
+      },
+    });
+  }
+
+  const todayMidnight = getTodayMidnight();
+  const scansToday = await Diagnosis.countDocuments({
+    user: userId,
+    createdAt: { $gte: todayMidnight },
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      used: scansToday,
+      limit: DAILY_SCAN_LIMIT,
+      remaining: Math.max(0, DAILY_SCAN_LIMIT - scansToday),
+    },
+  });
+});
+
 export const diagnosePlant = asyncHandler(async (req, res) => {
   const requestSource = getRequestSource(req);
   const requireAuthForRequest = requestSource !== 'landing';
@@ -41,6 +77,23 @@ export const diagnosePlant = asyncHandler(async (req, res) => {
 
   if (requireAuthForRequest && !userId) {
     throw new apiError(401, 'Unauthorized');
+  }
+
+  // Enforce 15 images/day limit per user
+  let scansToday = 0;
+  if (userId) {
+    const todayMidnight = getTodayMidnight();
+    scansToday = await Diagnosis.countDocuments({
+      user: userId,
+      createdAt: { $gte: todayMidnight },
+    });
+
+    if (scansToday >= DAILY_SCAN_LIMIT) {
+      throw new apiError(
+        429,
+        `Daily scan limit reached (${DAILY_SCAN_LIMIT}/${DAILY_SCAN_LIMIT} images). Your quota resets at midnight. Please try again tomorrow!`
+      );
+    }
   }
 
   if (!req.file) {
@@ -79,7 +132,7 @@ export const diagnosePlant = asyncHandler(async (req, res) => {
     console.error('FastAPI model service error:', apiErr.message);
     throw new apiError(
       503,
-      `AI prediction service is currently unavailable (${apiErr.message}). If the AI service is on Render free tier, it may be waking up—please wait a few seconds and try again.`
+      `AI prediction service is currently unavailable (${apiErr.message}). Please wait a few moments and try again.`
     );
   }
 
@@ -93,6 +146,7 @@ export const diagnosePlant = asyncHandler(async (req, res) => {
         diseaseName: normalizedPrediction.diseaseName,
         confidence: normalizedPrediction.confidence,
       });
+      scansToday += 1;
     } catch (dbErr) {
       console.warn('Diagnosis DB save warning:', dbErr.message);
     }
@@ -104,5 +158,10 @@ export const diagnosePlant = asyncHandler(async (req, res) => {
     source: requestSource,
     data: savedDiagnosis,
     prediction: normalizedPrediction,
+    quota: {
+      used: scansToday,
+      limit: DAILY_SCAN_LIMIT,
+      remaining: Math.max(0, DAILY_SCAN_LIMIT - scansToday),
+    },
   });
 });
