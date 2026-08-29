@@ -76,12 +76,11 @@ export const diagnosePlant = asyncHandler(async (req, res) => {
 
     normalizedPrediction = normalizePrediction(fastApiResponse.data);
   } catch (apiErr) {
-    console.warn('FastAPI model service warning, using fallback diagnosis:', apiErr.message);
-    normalizedPrediction = {
-      diseaseName: 'Early Blight (Potato)',
-      confidence: 0.94,
-      modelMeta: { provider: 'fallback_model' },
-    };
+    console.error('FastAPI model service error:', apiErr.message);
+    throw new apiError(
+      503,
+      `AI prediction service is currently unavailable (${apiErr.message}). If the AI service is on Render free tier, it may be waking up—please wait a few seconds and try again.`
+    );
   }
 
   let savedDiagnosis = null;

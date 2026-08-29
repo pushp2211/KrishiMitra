@@ -29,7 +29,16 @@ def get_interpreter_class() -> Any:
     # 1. Try ai_edge_litert (Google LiteRT runtime)
     try:
         ai_edge = importlib.import_module("ai_edge_litert.interpreter")
-        InterpreterClass = getattr(ai_edge, "Interpreter")
+        if hasattr(ai_edge, "Interpreter"):
+            InterpreterClass = getattr(ai_edge, "Interpreter")
+            INTERPRETER_IMPORT_ERROR = None
+            return InterpreterClass
+    except Exception:
+        pass
+
+    try:
+        from ai_edge_litert.interpreter import Interpreter
+        InterpreterClass = Interpreter
         INTERPRETER_IMPORT_ERROR = None
         return InterpreterClass
     except Exception:
@@ -38,18 +47,30 @@ def get_interpreter_class() -> Any:
     # 2. Try tflite_runtime (classic lightweight runtime)
     try:
         tflite = importlib.import_module("tflite_runtime.interpreter")
-        InterpreterClass = getattr(tflite, "Interpreter")
-        INTERPRETER_IMPORT_ERROR = None
-        return InterpreterClass
+        if hasattr(tflite, "Interpreter"):
+            InterpreterClass = getattr(tflite, "Interpreter")
+            INTERPRETER_IMPORT_ERROR = None
+            return InterpreterClass
     except Exception:
         pass
 
-    # 3. Fallback to full tensorflow.lite if installed
+    # 3. Try tensorflow.lite.python.interpreter
     try:
-        tf_lite = importlib.import_module("tensorflow.lite")
-        InterpreterClass = getattr(tf_lite, "Interpreter")
-        INTERPRETER_IMPORT_ERROR = None
-        return InterpreterClass
+        tf_interp = importlib.import_module("tensorflow.lite.python.interpreter")
+        if hasattr(tf_interp, "Interpreter"):
+            InterpreterClass = getattr(tf_interp, "Interpreter")
+            INTERPRETER_IMPORT_ERROR = None
+            return InterpreterClass
+    except Exception:
+        pass
+
+    # 4. Fallback to full tensorflow.lite if installed
+    try:
+        import tensorflow as tf
+        if hasattr(tf, "lite") and hasattr(tf.lite, "Interpreter"):
+            InterpreterClass = tf.lite.Interpreter
+            INTERPRETER_IMPORT_ERROR = None
+            return InterpreterClass
     except Exception as exc:  # pragma: no cover
         INTERPRETER_IMPORT_ERROR = exc
         raise RuntimeError(
