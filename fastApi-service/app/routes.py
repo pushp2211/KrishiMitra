@@ -37,6 +37,16 @@ def _parse_history_param(raw: str) -> list[dict[str, str]]:
     return turns
 
 
+@router.api_route("/", methods=["GET", "HEAD"])
+def root() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "message": "Plant Disease Inference API is running",
+        "health": "/health",
+        "docs": "/docs",
+    }
+
+
 @router.get("/health")
 def health() -> dict[str, Any]:
     return health_payload(SETTINGS, STATE)
