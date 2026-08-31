@@ -1,24 +1,33 @@
-import { AppBar, Toolbar, Typography, Button, Box, Avatar } from '@mui/material';
+import { AppBar, Toolbar, Typography, Button, Box, Avatar, CircularProgress, Snackbar, Alert } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { logoutUser } from '../../redux/slices/authSlice';
 import SpaIcon from '@mui/icons-material/Spa';
 import PersonIcon from '@mui/icons-material/Person';
 import LogoutIcon from '@mui/icons-material/Logout';
+import { useState } from 'react';
+
 
 const DashboardNavbar = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { user } = useSelector((state) => state.auth || {});
+  const { user, isLoading } = useSelector((state) => state.auth || {});
+  const [errorMessage, setErrorMessage] = useState('');
 
-  const handleLogout = () => {
-    dispatch(logoutUser());
-    navigate('/');
+  const handleLogout = async () => {
+    const resultAction = await dispatch(logoutUser());
+
+    if (logoutUser.fulfilled.match(resultAction)) {
+      navigate('/');
+    } else if (logoutUser.rejected.match(resultAction)) {
+      setErrorMessage(resultAction.payload || 'Logout timed out / failed.');
+    }
   };
 
   const initial = user?.name ? user.name[0].toUpperCase() : 'U';
 
   return (
+    <>
     <AppBar 
       position="static" 
       sx={{
@@ -87,7 +96,8 @@ const DashboardNavbar = () => {
           <Button 
             color="inherit" 
             variant="outlined"
-            endIcon={<LogoutIcon />}
+            disabled={isLoading}
+            endIcon={isLoading ? <CircularProgress size={18} color="inherit" /> : <LogoutIcon />}
             onClick={handleLogout}
             sx={{
               borderColor: 'rgba(255, 255, 255, 0.3)',
@@ -99,11 +109,22 @@ const DashboardNavbar = () => {
               fontWeight: 600
             }}
           >
-            Logout
+            {isLoading ? 'Logging out...' : 'Logout'}
           </Button>
         </Box>
       </Toolbar>
     </AppBar>
+        <Snackbar
+        open={Boolean(errorMessage)}
+        autoHideDuration={5000}
+        onClose={() => setErrorMessage('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert onClose={() => setErrorMessage('')} severity="error" variant="filled" sx={{ width: '100%' }}>
+          {errorMessage}
+        </Alert>
+      </Snackbar>
+    </>
   );
 };
 

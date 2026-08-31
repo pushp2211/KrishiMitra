@@ -17,6 +17,7 @@ import {
   Card,
   CardMedia,
   CardContent,
+  Snackbar,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
@@ -34,11 +35,12 @@ import axiosInstance from '../api/axiosInstance';
 const ProfilePage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { user } = useSelector((state) => state.auth || {});
+  const { user, isLoading: isAuthLoading } = useSelector((state) => state.auth || {});
 
   const [name, setName] = useState(user?.name || '');
   const [profileSuccess, setProfileSuccess] = useState('');
   const [profileError, setProfileError] = useState('');
+  const [logoutError, setLogoutError] = useState('');
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -133,8 +135,12 @@ const ProfilePage = () => {
   };
 
   const handleLogout = async () => {
-    await dispatch(logoutUser());
-    navigate('/');
+    const resultAction = await dispatch(logoutUser());
+    if (logoutUser.fulfilled.match(resultAction)) {
+      navigate('/');
+    } else if (logoutUser.rejected.match(resultAction)) {
+      setLogoutError(resultAction.payload || 'Logout timed out / failed.');
+    }
   };
 
   const getInitials = (userName) => {
@@ -161,13 +167,14 @@ const ProfilePage = () => {
           </Button>
 
           <Button
-            startIcon={<LogoutIcon />}
+            startIcon={isAuthLoading ? <CircularProgress size={18} color="inherit" /> : <LogoutIcon />}
+            disabled={isAuthLoading}
             onClick={handleLogout}
             color="error"
             variant="outlined"
             sx={{ borderRadius: 3, textTransform: 'none', fontWeight: 600, px: 2, py: 0.75 }}
           >
-            Sign Out
+            {isAuthLoading ? 'Signing Out...' : 'Sign Out'}
           </Button>
         </Box>
 
@@ -513,6 +520,17 @@ const ProfilePage = () => {
           )}
         </Paper>
       </Container>
+
+      <Snackbar
+        open={Boolean(logoutError)}
+        autoHideDuration={5000}
+        onClose={() => setLogoutError('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert onClose={() => setLogoutError('')} severity="error" variant="filled" sx={{ width: '100%' }}>
+          {logoutError}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 };

@@ -87,12 +87,16 @@ export const changePasswordThunk = createAsyncThunk(
 
 export const logoutUser = createAsyncThunk(
     'auth/logoutUser',
-    async () => {
+    async (_, {rejectWithValue}) => {
         try {
-            await axiosInstance.post('/auth/logout');
+            const res = await axiosInstance.post('/auth/logout');
+            return res.data;
         } catch (error) {
-            console.error('Logout failed:', error.message);
-            // Ignore network errors on logout to ensure client resets state regardless
+            const message = 
+                error.code === 'ECONNABORTED' 
+                ? 'Logout request timed out. Check your internet connection.' 
+                : error.response?.data?.message || 'Logout failed. Please check your network connection.';
+            return rejectWithValue(message);
         }
     },
 );
@@ -181,8 +185,14 @@ const authSlice = createSlice({
         })
         .addCase(logoutUser.pending, (state)=>{
             state.isLoading = true;
+            state.error = null;
+        })
+        .addCase(logoutUser.rejected, (state, action)=>{
+            state.isLoading = false;
+            state.error = action.payload || 'Logout failed';
         })
         .addCase(logoutUser.fulfilled, (state) => {
+            state.isLoading = false;
             state.user = null;
             state.authChecked = true;
             state.error = null;
