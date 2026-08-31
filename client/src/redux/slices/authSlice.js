@@ -179,7 +179,7 @@ const authSlice = createSlice({
         .addCase(refreshTokenThunk.rejected, (state) => {
             state.user = null;
         })
-        .addCase(loginUser.pending, (state)=>{
+        .addCase(logoutUser.pending, (state)=>{
             state.isLoading = true;
         })
         .addCase(logoutUser.fulfilled, (state) => {
