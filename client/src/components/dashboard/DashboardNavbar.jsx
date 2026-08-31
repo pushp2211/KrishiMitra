@@ -13,7 +13,7 @@ const DashboardNavbar = () => {
 
   const handleLogout = () => {
     dispatch(logoutUser());
-    navigate('/login');
+    navigate('/');
   };
 
   const initial = user?.name ? user.name[0].toUpperCase() : 'U';

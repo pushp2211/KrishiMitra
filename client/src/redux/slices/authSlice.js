@@ -90,7 +90,8 @@ export const logoutUser = createAsyncThunk(
     async () => {
         try {
             await axiosInstance.post('/auth/logout');
-        } catch {
+        } catch (error) {
+            console.error('Logout failed:', error.message);
             // Ignore network errors on logout to ensure client resets state regardless
         }
     },
@@ -177,6 +178,9 @@ const authSlice = createSlice({
         })
         .addCase(refreshTokenThunk.rejected, (state) => {
             state.user = null;
+        })
+        .addCase(loginUser.pending, (state)=>{
+            state.isLoading = true;
         })
         .addCase(logoutUser.fulfilled, (state) => {
             state.user = null;
