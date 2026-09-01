@@ -1,17 +1,27 @@
 import { useState, useEffect } from 'react';
-import { Box, Paper, TextField, Button, Typography, Stack, Checkbox, FormControlLabel, CircularProgress } from '@mui/material';
+import { Box, Paper, TextField, Button, Typography, Stack, Checkbox, FormControlLabel, CircularProgress, Alert } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import { useNavigate } from 'react-router-dom';
+import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { registerUser, loginUser } from '../redux/slices/authSlice.js'; // Ensure path is correct
+import { registerUser, loginUser, clearAuthError } from '../redux/slices/authSlice.js';
 
 const AuthPage = ({ initialMode = "login" }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const { isLoading, error, user } = useSelector((state) => state.auth || {});
   const [isSignUp, setIsSignUp] = useState(initialMode === "signup");
   const [formData, setFormData] = useState({ name: '', email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState(
+    location.state?.needsVerification
+      ? {
+          email: location.state?.registeredEmail || '',
+          message: location.state?.message || '',
+        }
+      : null
+  );
 
   useEffect(() => {
     if(user){
@@ -21,13 +31,31 @@ const AuthPage = ({ initialMode = "login" }) => {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsSignUp(initialMode === "signup");
-    setFormData({ name: '', email: '', password: '' });
+    const isSignupMode = initialMode === "signup";
+    setIsSignUp(isSignupMode);
+
+    if (isSignupMode) {
+      setVerificationNotice(null);
+      setFormData({ name: '', email: '', password: '' });
+    } else if (location.state?.needsVerification) {
+      setVerificationNotice({
+        email: location.state?.registeredEmail || '',
+        message: location.state?.message || '',
+      });
+      if (location.state?.registeredEmail) {
+        setFormData((prev) => ({ ...prev, email: location.state.registeredEmail, password: '' }));
+      }
+    }
+
+    dispatch(clearAuthError());
     setShowPassword(false);
-  }, [initialMode]);
+  }, [initialMode, location.state, dispatch]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+    if (error) {
+      dispatch(clearAuthError());
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -35,10 +63,11 @@ const AuthPage = ({ initialMode = "login" }) => {
 
     if(isSignUp){
       try {
+        const registeredEmail = formData.email.trim();
         // Use .unwrap() to catch the success directly in the component
         const result = await dispatch(registerUser({
           name: formData.name,
-          email: formData.email,
+          email: registeredEmail,
           password: formData.password,
         })).unwrap();
 
@@ -47,18 +76,29 @@ const AuthPage = ({ initialMode = "login" }) => {
           return;
         }
         
-        // On success: clear form, switch to login mode, and navigate
-        setFormData({ name: '', email: '', password: '' });
+        const successMessage = result?.message || `A verification link has been sent to your email. Please verify your email before logging in.`;
+
+        // On success: clear password, set guidance banner, switch to login mode, and navigate
+        setVerificationNotice({
+          email: registeredEmail,
+          message: successMessage,
+        });
+        setFormData({ name: '', email: registeredEmail, password: '' });
         setIsSignUp(false);
-        navigate('/login');
+        navigate('/login', {
+          state: {
+            registeredEmail,
+            message: successMessage,
+            needsVerification: true,
+          },
+          replace: true,
+        });
         
       } catch (err) {
-        // Errors are already handled by Redux state, but you can add local logic here if needed
         console.error("Signup failed", err);
       }
     }
     else {
-      // UPDATED LOGIN LOGIC
       try {
         await dispatch(loginUser({
           email: formData.email,
@@ -72,7 +112,7 @@ const AuthPage = ({ initialMode = "login" }) => {
     }
   };
 
- return (
+  return (
     <Box 
       sx={{ 
         minHeight: '100vh', 
@@ -95,11 +135,11 @@ const AuthPage = ({ initialMode = "login" }) => {
       <Paper 
         elevation={0}
         sx={{ 
-          maxWidth: 420, 
+          maxWidth: 440, 
           width: '100%', 
-          p: 4, 
+          p: { xs: 3, sm: 4 }, 
           borderRadius: 6,
-          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          backgroundColor: 'rgba(255, 255, 255, 0.85)',
           backdropFilter: 'blur(16px)',
           border: '1px solid rgba(255, 255, 255, 0.5)',
           boxShadow: '0 20px 40px rgba(0, 0, 0, 0.05)',
@@ -109,9 +149,62 @@ const AuthPage = ({ initialMode = "login" }) => {
         <Typography variant="h4" sx={{ fontWeight: 800, mb: 1, color: '#1e293b' }}>
           {isSignUp ? "Create Account" : "Welcome Back"}
         </Typography>
-        <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
+        <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
           {isSignUp ? "Join us to save your crop history updates" : "Access your local plant remedy tracking dashboard"}
         </Typography>
+
+        {/* Verification Guidance Banner */}
+        {!isSignUp && verificationNotice && (
+          <Alert
+            severity="success"
+            icon={<MarkEmailReadOutlinedIcon sx={{ fontSize: 24, color: '#2e7d32' }} />}
+            onClose={() => setVerificationNotice(null)}
+            sx={{
+              mb: 3,
+              textAlign: 'left',
+              borderRadius: 3,
+              backgroundColor: 'rgba(46, 125, 50, 0.08)',
+              border: '1px solid rgba(46, 125, 50, 0.25)',
+              color: '#1b5e20',
+              '& .MuiAlert-message': {
+                width: '100%',
+              },
+            }}
+          >
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#1b5e20', mb: 0.5 }}>
+              Verification Email Sent!
+            </Typography>
+            <Typography variant="body2" sx={{ color: '#2e7d32', lineHeight: 1.5, fontSize: '0.875rem' }}>
+              We have sent a verification link to{' '}
+              {verificationNotice.email ? <strong>{verificationNotice.email}</strong> : 'your email address'}.
+              Please check your inbox (and spam folder) and click the verification link before signing in.
+            </Typography>
+          </Alert>
+        )}
+
+        {/* Redux Errors Alert */}
+        {error && (
+          <Alert
+            severity={error.toLowerCase().includes('verify') ? 'warning' : 'error'}
+            onClose={() => dispatch(clearAuthError())}
+            sx={{
+              mb: 3,
+              textAlign: 'left',
+              borderRadius: 3,
+              ...(error.toLowerCase().includes('verify')
+                ? {
+                    backgroundColor: 'rgba(237, 108, 2, 0.08)',
+                    border: '1px solid rgba(237, 108, 2, 0.3)',
+                    color: '#b45309',
+                  }
+                : {}),
+            }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 500, fontSize: '0.875rem' }}>
+              {error}
+            </Typography>
+          </Alert>
+        )}
 
         <form onSubmit={handleSubmit}>
           <Stack spacing={2.5}>
@@ -186,18 +279,11 @@ const AuthPage = ({ initialMode = "login" }) => {
               )}
             </Box>
 
-            {/* 4. Display Redux Errors gracefully */}
-            {error && (
-              <Typography color="error" variant="body2" sx={{ textAlign: 'left', mt: -1 }}>
-                {error}
-              </Typography>
-            )}
-
             <Button
               type="submit"
               variant="contained"
               fullWidth
-              disabled={isLoading} // Disable while loading
+              disabled={isLoading}
               sx={{
                 backgroundColor: '#2e7d32',
                 py: 1.5,
@@ -209,7 +295,6 @@ const AuthPage = ({ initialMode = "login" }) => {
                 '&:hover': { backgroundColor: '#1b5e20' }
               }}
             >
-              {/* 5. Show Spinner or Text based on loading state */}
               {isLoading ? <CircularProgress size={24} color="inherit" /> : (isSignUp ? "Sign Up" : "Sign In")}
             </Button>
           </Stack>
@@ -219,6 +304,8 @@ const AuthPage = ({ initialMode = "login" }) => {
           {isSignUp ? "Already have an account? " : "New to KrishiMitra? "}
           <span 
             onClick={() => {
+              dispatch(clearAuthError());
+              setVerificationNotice(null);
               setFormData({ name: '', email: '', password: '' });
               setIsSignUp(!isSignUp);
               navigate(isSignUp ? '/login' : '/signup');
