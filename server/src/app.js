@@ -104,7 +104,8 @@ app.use((err, req, res, next) => {
       success: false,
       message: err.message,
       errors: err.errors,
-      code: err.code || undefined,
+      code: err.code || (err.statusCode === 503 ? 'MODEL_OFFLINE' : undefined),
+      isOffline: err.isOffline || err.statusCode === 503 || err.code === 'MODEL_OFFLINE',
     });
   }
 

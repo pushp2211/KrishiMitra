@@ -28,9 +28,9 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 
 SETTINGS = Settings(
     base_dir=BASE_DIR,
-    model_path=os.getenv("MODEL_PATH", str(BASE_DIR / "model" / "best_plant_model.tflite")),
+    model_path=os.getenv("MODEL_PATH", str(BASE_DIR / "model" / "best_plant_model.keras")),
     labels_path=os.getenv("LABELS_PATH", str(BASE_DIR / "labels.json")),
-    image_size=int(os.getenv("IMAGE_SIZE", "256")),
+    image_size=int(os.getenv("IMAGE_SIZE", "224")),
     max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "5")),
     chatbot_knowledge_path=os.getenv(
         "CHATBOT_KNOWLEDGE_PATH",

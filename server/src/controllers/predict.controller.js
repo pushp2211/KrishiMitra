@@ -132,7 +132,10 @@ export const diagnosePlant = asyncHandler(async (req, res) => {
     console.error('FastAPI model service error:', apiErr.message);
     throw new apiError(
       503,
-      `AI prediction service is currently unavailable (${apiErr.message}). Please wait a few moments and try again.`
+      `AI prediction model is currently offline. Please make sure the AI service is running and try again. (${apiErr.message})`,
+      [],
+      '',
+      'MODEL_OFFLINE'
     );
   }
 

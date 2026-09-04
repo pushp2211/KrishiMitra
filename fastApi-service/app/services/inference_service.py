@@ -1,4 +1,3 @@
-import importlib
 import io
 import json
 import logging
@@ -15,100 +14,53 @@ from ..state import InferenceState
 
 logger = logging.getLogger(__name__)
 
-InterpreterClass: Any = None
-INTERPRETER_IMPORT_ERROR: Exception | None = None
 
-
-def get_interpreter_class() -> Any:
-    global InterpreterClass
-    global INTERPRETER_IMPORT_ERROR
-
-    if InterpreterClass is not None:
-        return InterpreterClass
-
-    # 1. Try ai_edge_litert (Google LiteRT runtime)
+def get_keras_loader() -> Any:
+    """Load Keras or TensorFlow keras model loader."""
     try:
-        ai_edge = importlib.import_module("ai_edge_litert.interpreter")
-        if hasattr(ai_edge, "Interpreter"):
-            InterpreterClass = getattr(ai_edge, "Interpreter")
-            INTERPRETER_IMPORT_ERROR = None
-            return InterpreterClass
+        import keras
+        if hasattr(keras, "models") and hasattr(keras.models, "load_model"):
+            return keras.models.load_model
     except Exception:
         pass
 
-    try:
-        from ai_edge_litert.interpreter import Interpreter
-        InterpreterClass = Interpreter
-        INTERPRETER_IMPORT_ERROR = None
-        return InterpreterClass
-    except Exception:
-        pass
-
-    # 2. Try tflite_runtime (classic lightweight runtime)
-    try:
-        tflite = importlib.import_module("tflite_runtime.interpreter")
-        if hasattr(tflite, "Interpreter"):
-            InterpreterClass = getattr(tflite, "Interpreter")
-            INTERPRETER_IMPORT_ERROR = None
-            return InterpreterClass
-    except Exception:
-        pass
-
-    # 3. Try tensorflow.lite.python.interpreter
-    try:
-        tf_interp = importlib.import_module("tensorflow.lite.python.interpreter")
-        if hasattr(tf_interp, "Interpreter"):
-            InterpreterClass = getattr(tf_interp, "Interpreter")
-            INTERPRETER_IMPORT_ERROR = None
-            return InterpreterClass
-    except Exception:
-        pass
-
-    # 4. Fallback to full tensorflow.lite if installed
     try:
         import tensorflow as tf
-        if hasattr(tf, "lite") and hasattr(tf.lite, "Interpreter"):
-            InterpreterClass = tf.lite.Interpreter
-            INTERPRETER_IMPORT_ERROR = None
-            return InterpreterClass
-    except Exception as exc:  # pragma: no cover
-        INTERPRETER_IMPORT_ERROR = exc
-        raise RuntimeError(
-            f"No TFLite interpreter found. Please install 'ai-edge-litert' or 'tflite-runtime' or 'tensorflow': {exc}"
-        ) from exc
+        if hasattr(tf, "keras") and hasattr(tf.keras.models, "load_model"):
+            return tf.keras.models.load_model
+    except Exception as exc:
+        raise RuntimeError(f"Could not import Keras or TensorFlow: {exc}") from exc
+
+    raise RuntimeError("No Keras/TensorFlow load_model function found.")
 
 
-def resolve_model_input_size(interpreter: Any, default_size: int) -> int:
+def resolve_model_input_size(model: Any, default_size: int) -> int:
     try:
-        input_details = interpreter.get_input_details()
-        if not input_details:
-            return default_size
-        shape = input_details[0].get("shape")
-        if shape is None or len(shape) < 3:
-            shape = input_details[0].get("shape_signature")
-        if shape is not None and len(shape) >= 3:
-            height = int(shape[1])
-            width = int(shape[2])
-            if height > 0 and width > 0 and height == width:
+        input_shape = getattr(model, "input_shape", None)
+        if isinstance(input_shape, list):
+            input_shape = input_shape[0]
+
+        if input_shape and len(input_shape) >= 3:
+            height = input_shape[1]
+            width = input_shape[2]
+            if isinstance(height, int) and isinstance(width, int) and height > 0 and height == width:
                 return height
     except Exception as exc:
-        logger.warning("Could not resolve model input size from interpreter: %s", exc)
+        logger.warning("Could not resolve model input size from Keras model: %s", exc)
 
     return default_size
 
 
-def resolve_model_output_classes(interpreter: Any) -> int | None:
+def resolve_model_output_classes(model: Any) -> int | None:
     try:
-        output_details = interpreter.get_output_details()
-        if not output_details:
-            return None
-        shape = output_details[0].get("shape")
-        if shape is None or len(shape) < 2:
-            shape = output_details[0].get("shape_signature")
-        if shape is not None and len(shape) >= 2 and int(shape[-1]) > 0:
-            return int(shape[-1])
+        output_shape = getattr(model, "output_shape", None)
+        if isinstance(output_shape, list):
+            output_shape = output_shape[0]
+
+        if output_shape and len(output_shape) >= 2 and isinstance(output_shape[-1], int):
+            return int(output_shape[-1])
     except Exception as exc:
-        logger.warning("Could not resolve model output classes from interpreter: %s", exc)
+        logger.warning("Could not resolve model output classes from Keras model: %s", exc)
 
     return None
 
@@ -133,16 +85,16 @@ def load_model(settings: Settings, state: InferenceState) -> None:
     model_file = Path(settings.model_path)
     if not model_file.exists():
         raise FileNotFoundError(
-            f"Model file not found at {model_file}. Export your trained .tflite model and set MODEL_PATH."
+            f"Model file not found at {model_file}. Please check MODEL_PATH."
         )
 
-    interpreter_cls = get_interpreter_class()
-    interpreter = interpreter_cls(model_path=str(model_file))
-    interpreter.allocate_tensors()
+    load_model_fn = get_keras_loader()
+    logger.info("Loading Keras model from %s...", model_file)
+    model = load_model_fn(str(model_file))
 
     labels = load_labels(settings)
-    input_size = resolve_model_input_size(interpreter, settings.image_size)
-    output_classes = resolve_model_output_classes(interpreter)
+    input_size = resolve_model_input_size(model, settings.image_size)
+    output_classes = resolve_model_output_classes(model)
 
     if labels and output_classes and len(labels) != output_classes:
         raise ValueError(
@@ -150,7 +102,7 @@ def load_model(settings: Settings, state: InferenceState) -> None:
             "Update labels.json or CLASS_NAMES to match the trained model."
         )
 
-    state.model = interpreter
+    state.model = model
     state.labels = labels
     state.input_size = input_size
     state.model_loaded = True
@@ -217,33 +169,9 @@ def preprocess_image(image_bytes: bytes, input_size: int) -> np.ndarray:
     return np.asarray(image_batch, dtype=np.float32)
 
 
-def run_inference(interpreter: Any, input_tensor: np.ndarray) -> np.ndarray:
-    input_details = interpreter.get_input_details()
-    output_details = interpreter.get_output_details()
-    input_idx = input_details[0]["index"]
-    output_idx = output_details[0]["index"]
-
-    batch_size = input_tensor.shape[0]
-
-    # Attempt dynamic batch inference first
-    try:
-        interpreter.resize_tensor_input(input_idx, list(input_tensor.shape))
-        interpreter.allocate_tensors()
-        interpreter.set_tensor(input_idx, input_tensor)
-        interpreter.invoke()
-        predictions = interpreter.get_tensor(output_idx)
-        return np.asarray(predictions, dtype=np.float32)
-    except Exception as batch_exc:
-        logger.debug("Batch inference fallback to single-crop invocation: %s", batch_exc)
-        # Fallback to single crop invocation
-        interpreter.resize_tensor_input(input_idx, [1, *input_tensor.shape[1:]])
-        interpreter.allocate_tensors()
-        single_preds = []
-        for i in range(batch_size):
-            interpreter.set_tensor(input_idx, input_tensor[i : i + 1])
-            interpreter.invoke()
-            single_preds.append(interpreter.get_tensor(output_idx)[0])
-        return np.asarray(single_preds, dtype=np.float32)
+def run_inference(model: Any, input_tensor: np.ndarray) -> np.ndarray:
+    predictions = model.predict(input_tensor, verbose=0)
+    return np.asarray(predictions, dtype=np.float32)
 
 
 def resolve_label(state: InferenceState, index: int) -> str:
@@ -307,6 +235,7 @@ def predict_image(content_type: str | None, content: bytes, settings: Settings, 
         "confidence": confidence,
         "topPredictions": top_5,
         "modelMeta": {
+            "modelType": "keras",
             "inputSize": state.input_size,
             "modelPath": settings.model_path,
             "classIndex": class_index,
@@ -320,10 +249,10 @@ def health_payload(settings: Settings, state: InferenceState) -> dict[str, Any]:
     return {
         "status": "ok" if state.model_loaded else "degraded",
         "modelLoaded": state.model_loaded,
+        "modelType": "keras",
         "modelPath": settings.model_path,
         "labelsSource": "CLASS_NAMES" if os.getenv("CLASS_NAMES", "").strip() else "LABELS_PATH",
         "inputSize": state.input_size,
         "labelsCount": len(state.labels),
         "error": state.error,
     }
-

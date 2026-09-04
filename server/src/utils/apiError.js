@@ -3,7 +3,8 @@ class apiError extends Error {
     statusCode,
     message = "Something went wrong",
     errors = [],
-    stack = ""
+    stack = "",
+    code = undefined
   ) {
     super(message);
     this.statusCode = statusCode;
@@ -11,6 +12,8 @@ class apiError extends Error {
     this.message = message;
     this.errors = errors;
     this.success = false;
+    this.code = code;
+    this.isOffline = statusCode === 503 || code === 'MODEL_OFFLINE';
 
     if (stack) {
       this.stack = stack;

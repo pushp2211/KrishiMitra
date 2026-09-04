@@ -15,6 +15,7 @@ const UploadSection = ({ onScanComplete }) => {
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [analysisMessage, setAnalysisMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [isModelOffline, setIsModelOffline] = useState(false);
   const [quota, setQuota] = useState({ used: 0, limit: 15, remaining: 15 });
 
   const fetchQuota = async () => {
@@ -39,6 +40,7 @@ const UploadSection = ({ onScanComplete }) => {
       setPreviewUrl(URL.createObjectURL(file));
       setUploadSuccess(false);
       setErrorMessage('');
+      setIsModelOffline(false);
     }
   };
 
@@ -62,6 +64,7 @@ const UploadSection = ({ onScanComplete }) => {
       setPreviewUrl(URL.createObjectURL(files[0]));
       setUploadSuccess(false);
       setErrorMessage('');
+      setIsModelOffline(false);
     }
   };
 
@@ -70,6 +73,7 @@ const UploadSection = ({ onScanComplete }) => {
 
     setIsAnalyzing(true);
     setErrorMessage('');
+    setIsModelOffline(false);
     setUploadSuccess(false);
 
     try {
@@ -104,9 +108,20 @@ const UploadSection = ({ onScanComplete }) => {
 
     } catch (error) {
       console.error("Error analyzing image:", error);
+      const isOffline =
+        error.response?.data?.isOffline ||
+        error.response?.data?.code === 'MODEL_OFFLINE' ||
+        error.response?.status === 503 ||
+        (!error.response && error.code === 'ERR_NETWORK');
+
+      setIsModelOffline(Boolean(isOffline));
+
       const backendMessage = error.response?.data?.message;
       const detailMessage = error.response?.data?.details?.detail;
-      setErrorMessage(detailMessage || backendMessage || 'Failed to analyze image. Please try again.');
+      const offlineMsg = 'AI prediction model is currently offline. Please ensure the model service (FastAPI) is running and try again.';
+
+      setErrorMessage(isOffline ? offlineMsg : (detailMessage || backendMessage || 'Failed to analyze image. Please try again.'));
+      setUploadSuccess(false);
       fetchQuota();
     } finally {
       setIsAnalyzing(false);
@@ -158,7 +173,17 @@ const UploadSection = ({ onScanComplete }) => {
       )}
 
       {errorMessage && (
-        <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>
+        <Alert 
+          severity={isModelOffline ? "warning" : "error"} 
+          action={
+            isModelOffline ? (
+              <Button color="inherit" size="small" onClick={handleAnalyze} sx={{ fontWeight: 'bold', minWidth: 'auto' }}>
+                Retry
+              </Button>
+            ) : null
+          }
+          sx={{ mb: 3, borderRadius: 2 }}
+        >
           {errorMessage}
         </Alert>
       )}

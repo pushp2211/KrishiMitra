@@ -19,6 +19,8 @@ const LiveDemo = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [authPrompt, setAuthPrompt] = useState(false);
 
+  const [isModelOffline, setIsModelOffline] = useState(false);
+
   const previewUrl = useMemo(
     () => (selectedFile ? URL.createObjectURL(selectedFile) : Plant_image),
     [selectedFile]
@@ -39,6 +41,7 @@ const LiveDemo = () => {
       setSelectedFile(file);
       setAnalysisMessage('');
       setErrorMessage('');
+      setIsModelOffline(false);
       setAuthPrompt(false);
     }
   };
@@ -63,6 +66,7 @@ const LiveDemo = () => {
       setSelectedFile(file);
       setAnalysisMessage('');
       setErrorMessage('');
+      setIsModelOffline(false);
       setAuthPrompt(false);
     }
   };
@@ -74,12 +78,14 @@ const LiveDemo = () => {
       setAuthPrompt(true);
       setAnalysisMessage('');
       setErrorMessage('');
+      setIsModelOffline(false);
       return;
     }
 
     setIsAnalyzing(true);
     setAnalysisMessage('');
     setErrorMessage('');
+    setIsModelOffline(false);
     setAuthPrompt(false);
 
     try {
@@ -100,22 +106,33 @@ const LiveDemo = () => {
 
       setAnalysisMessage(`${prediction?.diseaseName || 'Unknown'} (${confidencePercent}% confidence)`);
     } catch (error) {
+      const isOffline =
+        error.response?.data?.isOffline ||
+        error.response?.data?.code === 'MODEL_OFFLINE' ||
+        error.response?.status === 503 ||
+        (!error.response && error.code === 'ERR_NETWORK');
+
+      setIsModelOffline(Boolean(isOffline));
+
       const backendMessage = error.response?.data?.message;
       const detailMessage = error.response?.data?.details?.detail;
+      const offlineMsg = 'AI prediction model is currently offline. Please ensure the model service (FastAPI) is running and try again.';
       const fallbackMessage = !error.response
         ? 'Request failed before reaching server. Check backend CORS/server status.'
         : error.message;
-      setErrorMessage(detailMessage || backendMessage || fallbackMessage || 'Failed to analyze image. Please try again.');
+
+      setErrorMessage(isOffline ? offlineMsg : (detailMessage || backendMessage || fallbackMessage || 'Failed to analyze image. Please try again.'));
     } finally {
       setIsAnalyzing(false);
     }
   };
 
   const badgeText = useMemo(() => {
+    if (isModelOffline) return '⚠️ AI Model Offline';
     if (analysisMessage && user) return analysisMessage;
     if (authPrompt) return 'Sign in required to view prediction';
     return 'Upload and analyze to see result';
-  }, [analysisMessage, authPrompt, user]);
+  }, [analysisMessage, authPrompt, isModelOffline, user]);
 
   return (
     <Box sx={{ 
@@ -158,8 +175,21 @@ const LiveDemo = () => {
             position: 'absolute',
             bottom: 14,
             right: 14,
-            backgroundColor: authPrompt ? '#fee2e2' : '#ffdac7',
-            color: authPrompt ? '#991b1b' : '#5c2b18',
+            backgroundColor: isModelOffline
+              ? '#fee2e2'
+              : authPrompt
+              ? '#fee2e2'
+              : analysisMessage
+              ? '#dcfce7'
+              : '#ffdac7',
+            color: isModelOffline
+              ? '#991b1b'
+              : authPrompt
+              ? '#991b1b'
+              : analysisMessage
+              ? '#166534'
+              : '#5c2b18',
+            border: isModelOffline ? '1px solid #f87171' : 'none',
             padding: '6px 14px',
             borderRadius: '24px',
             fontWeight: 700,
@@ -246,7 +276,17 @@ const LiveDemo = () => {
           )}
 
           {errorMessage && (
-            <Alert severity="error" sx={{ width: '100%', textAlign: 'left', borderRadius: 2, py: 0.5, fontSize: '0.8rem' }}>
+            <Alert 
+              severity={isModelOffline ? "warning" : "error"}
+              action={
+                isModelOffline ? (
+                  <Button color="inherit" size="small" onClick={handleAnalyze} sx={{ fontWeight: 'bold', minWidth: 'auto' }}>
+                    Retry
+                  </Button>
+                ) : null
+              }
+              sx={{ width: '100%', textAlign: 'left', borderRadius: 2, py: 0.5, fontSize: '0.8rem' }}
+            >
               {errorMessage}
             </Alert>
           )}
