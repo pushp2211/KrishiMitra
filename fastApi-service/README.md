@@ -23,7 +23,7 @@ Python target for this service is `3.11` (or `3.12`).
 3. Set required environment variables:
 
 ```bash
-export MODEL_PATH="/absolute/path/to/your/best_plant_model.keras"
+export MODEL_PATH="/absolute/path/to/your/best_plant_model.tflite"
 export GOOGLE_API_KEY="your_google_api_key"
 # Optional:
 # export CLASS_NAMES="Healthy,LeafRust,Septoria"
@@ -44,8 +44,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 ## Notes
 
-- `MODEL_PATH` defaults to the Keras model (`best_plant_model.keras`).
-- Model inference uses standard `keras` / `tensorflow.keras` runtime.
+- `MODEL_PATH` points to the quantized float16 `.tflite` model (optimized for low memory and Render free tier).
+- Model inference uses `ai-edge-litert` (Google LiteRT) / `tflite-runtime` / `tensorflow.lite` for lightweight memory footprint.
 - `/chat` and `/chat/stream` are configured to run without TensorFlow imports.
 - Chat retrieval now uses Chroma with local persistence at `CHATBOT_CHROMA_PATH` (or legacy `CHATBOT_FAISS_PATH` fallback if set).
 - `CLASS_NAMES` can be used for label mapping in prediction output.
